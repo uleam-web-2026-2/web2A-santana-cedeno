@@ -1,3 +1,4 @@
+
 #!/usr/bin/env bash
 set -e
 
@@ -5,8 +6,19 @@ psql -v ON_ERROR_STOP=1 \
   --username "$POSTGRES_USER" \
   --dbname "$POSTGRES_DB" <<-EOSQL
 
+CREATE TABLE IF NOT EXISTS mascotas (
+    id BIGSERIAL PRIMARY KEY,
+    id_usuario BIGINT NOT NULL,
+    nombre TEXT NOT NULL,
+    especie TEXT NOT NULL,
+    raza TEXT NOT NULL,
+    peso TEXT NOT NULL,
+    estado_salud TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS plan_nutricionals (
     id BIGSERIAL PRIMARY KEY,
+    id_usuario BIGINT NOT NULL,
     id_mascota BIGINT NOT NULL,
     estado TEXT NOT NULL,
     descripcion TEXT NOT NULL,
@@ -27,11 +39,11 @@ GRANT USAGE
     TO nutricion_api;
 
 GRANT SELECT, INSERT, UPDATE
-    ON TABLE plan_nutricionals
+    ON TABLE mascotas, plan_nutricionals
     TO nutricion_api;
 
 GRANT USAGE, SELECT
-    ON SEQUENCE plan_nutricionals_id_seq
+    ON SEQUENCE mascotas_id_seq, plan_nutricionals_id_seq
     TO nutricion_api;
 
 EOSQL

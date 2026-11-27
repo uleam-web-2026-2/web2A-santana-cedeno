@@ -46,7 +46,6 @@ func main() {
 	}))
 
 	// Obtiene la IP desde la conexión TCP.
-	// Esta IP se utiliza para limitar los intentos de login.
 	r.Use(chimiddleware.ClientIPFromRemoteAddr)
 
 	r.Use(middleware.Registro)
@@ -114,10 +113,7 @@ func main() {
 		log.Fatal("no se pudo conectar con PostgreSQL: ", err)
 	}
 
-	// IMPORTANTE:
-	// La API ya no ejecuta AutoMigrate.
-	// Las migraciones se realizan por separado con migrar.go y
-	// DATABASE_ADMIN_URL, utilizando el usuario administrador.
+	// Las migraciones se realizan por separado con migrar.go.
 
 	// ---------------------------------------------------------
 	// Datos iniciales de prueba
@@ -163,7 +159,12 @@ func main() {
 		conexion,
 	)
 
+	// Servicio de planes.
 	servicioPlanes := nutricion.NuevoServicioPlanes(repoSqlc)
+
+	// Conectar el repositorio de mascotas para identificar
+	// al propietario de cada mascota.
+	servicioPlanes.ConfigurarRepositorioMascotas(repoGORM)
 
 	manejadorNutricion := &nutricion.Manejador{
 		DB:       db,
@@ -189,8 +190,7 @@ func main() {
 	log.Fatal(http.ListenAndServe(":8080", r))
 }
 
-// porIP obtiene la IP que ClientIPFromRemoteAddr dejó en el contexto
-// y la utiliza como clave del limitador.
+// porIP obtiene la IP que ClientIPFromRemoteAddr dejó en el contexto.
 func porIP(r *http.Request) (string, error) {
 	ip := chimiddleware.GetClientIP(r.Context())
 	return httprate.CanonicalizeIP(ip), nil
