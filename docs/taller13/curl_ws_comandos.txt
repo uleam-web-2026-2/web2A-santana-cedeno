@@ -1,0 +1,8 @@
+Los tres comandos del paso 2.3. Cada uno va en UNA línea. Cambien 8090 por su
+PUERTO y SU_TOKEN por el token de la dueña (sin comillas).
+
+curl -s -i -m 2 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" -H "Origin: http://localhost:5173" "http://localhost:8080/ws" > docs/taller13/ws_sin_token.txt
+
+curl -s -i -m 2 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" -H "Origin: http://malo.example" "http://localhost:8080/ws?token=SU_TOKEN" > docs/taller13/ws_otro_origen.txt
+
+curl -s -i -m 2 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" -H "Origin: http://localhost:5173" "http://localhost:8080/ws?token=SU_TOKEN" > docs/taller13/ws_permitido.txt

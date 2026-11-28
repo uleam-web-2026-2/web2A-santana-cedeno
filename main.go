@@ -20,7 +20,12 @@ import (
 	"mesa-ayuda/internal/respuesta"
 	"mesa-ayuda/internal/sesion"
 	"mesa-ayuda/internal/tickets"
+	"mesa-ayuda/internal/transporte"
 )
+
+// origenFront es el único front que puede leer las respuestas (CORS) y
+// abrir el WebSocket. Se escribe una vez, igual que en la barra del navegador.
+const origenFront = "http://localhost:5173"
 
 func main() {
 	r := chi.NewRouter()
@@ -28,7 +33,7 @@ func main() {
 	// CORS arriba de todo.
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins: []string{
-			"http://localhost:5173",
+			origenFront,
 		},
 		AllowedMethods: []string{
 			"GET",
@@ -165,6 +170,10 @@ func main() {
 
 	servicioPlanes := nutricion.NuevoServicioPlanes(repoSqlc)
 
+	// Los avisos: el servicio avisa al dueño cuando cambia su plan.
+	avisos := transporte.NuevosAvisos(tokens, origenFront)
+	servicioPlanes.AvisarCon(avisos)
+
 	manejadorNutricion := &nutricion.Manejador{
 		DB:       db,
 		Tokens:   tokens,
@@ -172,6 +181,10 @@ func main() {
 	}
 
 	manejadorNutricion.Rutas(r, tokens)
+
+	// Fuera del guardia: el navegador no deja poner Authorization en un
+	// WebSocket, así que el token va en la dirección y lo revisa Conectar.
+	r.Get("/ws", avisos.Conectar)
 
 	// ---------------------------------------------------------
 	// Ruta exclusiva para veterinarios
