@@ -510,3 +510,35 @@ PostgreSQL respondió:
 `ERROR: must be owner of table plan_nutricionals`
 
 Por tanto, el mínimo privilegio limita el alcance de un posible fallo, pero no evita por sí mismo una inyección SQL. Por esa razón se mantienen también las consultas parametrizadas y las demás defensas implementadas durante el taller.
+
+## Decisiones del taller 13 – Fase 3
+
+### D1. ¿Por qué se eligió WebSocket y no SSE o sondeo (polling)?
+
+Se utilizó WebSocket porque es la tecnología solicitada para implementar el sistema de avisos en tiempo real durante este hito. Permite mantener una conexión abierta entre el servidor y el navegador, de manera que el servidor pueda enviar avisos cuando ocurre un evento relacionado con los planes nutricionales.
+
+SSE también habría sido una alternativa válida para nuestro caso, porque los avisos solamente necesitan viajar desde el servidor hacia el navegador. Por tanto, no afirmamos que WebSocket sea indispensable para esta funcionalidad.
+
+El sondeo o polling fue descartado porque requiere que el navegador consulte repetidamente al servidor para comprobar si existen nuevos avisos, incluso cuando no hay novedades.
+
+Como consideración, WebSocket mantiene conexiones abiertas y requiere controlar adecuadamente su ciclo de vida y consumo de recursos.
+
+### D2. ¿Quién recibe cada aviso y cómo se identifica al destinatario?
+
+Los avisos deben llegar únicamente al usuario propietario del plan nutricional correspondiente. Para identificar al destinatario se utiliza el identificador del usuario asociado al plan, evitando enviar notificaciones a otros usuarios.
+
+El servidor obtiene la identidad del usuario a partir de la información de sesión y utiliza el identificador del propietario para relacionarlo con su conexión WebSocket. De esta manera, cuando se genera un aviso, se busca la conexión correspondiente al usuario que debe recibirlo.
+
+Si una conexión está lenta o no puede recibir el mensaje, se debe evitar que bloquee el envío de avisos a los demás usuarios y gestionar su desconexión cuando corresponda.
+
+Si existen dos instancias de la API, cada una mantiene sus propias conexiones en memoria. Por ello, un aviso generado en una instancia no necesariamente llegará a un usuario conectado a otra instancia. Para solucionar esta limitación en un sistema distribuido sería necesario utilizar un mecanismo compartido de mensajería, como Redis o un sistema de publicación y suscripción.
+
+### D3. ¿Por qué se utiliza el token en la dirección /ws y cómo se protege la conexión?
+
+El token de autenticación se envía al establecer la conexión con la ruta `/ws`, porque la conexión WebSocket se inicia mediante una solicitud HTTP que posteriormente se actualiza al protocolo WebSocket. Esto permite identificar y autenticar al usuario antes de establecer la comunicación.
+
+La ruta `/ws` debe quedar fuera de la protección HTTP habitual que exige un encabezado de autorización, porque el navegador no permite configurar libremente ese encabezado al utilizar la API WebSocket. Sin embargo, esto no significa que la conexión quede sin seguridad: el servidor debe validar el token recibido antes de aceptar la conexión.
+
+También se debe comprobar el origen de la solicitud para impedir conexiones desde sitios no autorizados. Si el token es inválido o el origen no está permitido, el servidor debe rechazar la conexión antes de realizar el proceso de actualización a WebSocket.
+
+Finalmente, si el token vence mientras la conexión permanece abierta, la conexión no se cierra automáticamente por el simple hecho de haber expirado el token. Por eso, es necesario controlar la vigencia de la sesión y cerrar la conexión o exigir una nueva autenticación cuando corresponda.
