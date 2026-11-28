@@ -1,0 +1,10 @@
+ id |   estado   |    dueno    
+----+------------+-------------
+  1 | finalizado | 
+  2 | pendiente  | 
+  3 | pendiente  | 
+  4 | activo     | 
+  5 | activo     | Ana Cliente
+  6 | activo     | Ana Cliente
+(6 filas)
+

@@ -7,7 +7,6 @@ import (
 )
 
 var ErrPlanNoEncontrado = errors.New("plan nutricional no encontrado")
-var ErrMascotaNoEncontrada = errors.New("mascota no encontrada")
 
 // RepositorioPlanes define cómo se consultan y guardan los planes.
 type RepositorioPlanes interface {
@@ -58,14 +57,7 @@ func (r *RepositorioMemoria) Guardar(plan PlanNutricional) error {
 	return nil
 }
 
-// RepositorioMascotas define las operaciones sobre las mascotas.
-type RepositorioMascotas interface {
-	ObtenerMascota(id uint) (Mascota, error)
-	CrearMascota(mascota *Mascota) error
-	ListarMascotasPorUsuario(usuarioID uint) ([]Mascota, error)
-}
-
-// RepositorioGORM permite trabajar con planes y mascotas mediante GORM.
+// RepositorioGORM permite trabajar con una base de datos mediante GORM.
 type RepositorioGORM struct {
 	DB *gorm.DB
 }
@@ -73,8 +65,6 @@ type RepositorioGORM struct {
 func NuevoRepositorioGORM(db *gorm.DB) *RepositorioGORM {
 	return &RepositorioGORM{DB: db}
 }
-
-// Operaciones de planes.
 
 func (r *RepositorioGORM) Obtener(id uint) (PlanNutricional, error) {
 	var plan PlanNutricional
@@ -93,28 +83,4 @@ func (r *RepositorioGORM) Crear(plan *PlanNutricional) error {
 
 func (r *RepositorioGORM) Guardar(plan PlanNutricional) error {
 	return r.DB.Save(&plan).Error
-}
-
-// Operaciones de mascotas.
-
-func (r *RepositorioGORM) ObtenerMascota(id uint) (Mascota, error) {
-	var mascota Mascota
-
-	err := r.DB.First(&mascota, id).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return Mascota{}, ErrMascotaNoEncontrada
-	}
-
-	return mascota, err
-}
-
-func (r *RepositorioGORM) CrearMascota(mascota *Mascota) error {
-	return r.DB.Create(mascota).Error
-}
-
-func (r *RepositorioGORM) ListarMascotasPorUsuario(usuarioID uint) ([]Mascota, error) {
-	var mascotas []Mascota
-
-	err := r.DB.Where("id_usuario = ?", usuarioID).Find(&mascotas).Error
-	return mascotas, err
 }

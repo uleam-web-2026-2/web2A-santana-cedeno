@@ -1,8 +1,17 @@
 package nutricion
 
-import "testing"
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
 
-// avisadorFalso registra los avisos enviados durante las pruebas.
+	"github.com/go-chi/chi/v5"
+
+	"mesa-ayuda/internal/sesion"
+)
+
+// avisadorFalso anota a quién se le avisó, sin WebSocket.
 type avisadorFalso struct {
 	quien  []string
 	avisos []Aviso
@@ -13,92 +22,75 @@ func (a *avisadorFalso) Enviar(quien string, av Aviso) {
 	a.avisos = append(a.avisos, av)
 }
 
-// repositorioMascotasFalso simula la consulta de mascotas.
-type repositorioMascotasFalso struct {
-	mascota Mascota
-}
-
-func (r *repositorioMascotasFalso) ObtenerMascota(id uint) (Mascota, error) {
-	if r.mascota.ID != id {
-		return Mascota{}, ErrMascotaNoEncontrada
-	}
-	return r.mascota, nil
-}
-
-func (r *repositorioMascotasFalso) CrearMascota(mascota *Mascota) error {
-	return nil
-}
-
-func (r *repositorioMascotasFalso) ListarMascotasPorUsuario(usuarioID uint) ([]Mascota, error) {
-	return []Mascota{r.mascota}, nil
-}
-
-// Comprueba que se envíe un aviso al propietario después de cambiar el estado.
-func TestCambiarEstadoEnviaAviso(t *testing.T) {
-	planes := map[uint]PlanNutricional{
-		7: {
-			ID:        7,
-			IdUsuario: 42,
-			IdMascota: 3,
-			Estado:    "pendiente",
-		},
-	}
-
-	repo := NuevoRepositorioMemoria(planes)
+// servicioConAvisos arma el servicio con un repositorio en memoria que
+// tiene un plan pendiente de Ana Cliente, y un avisador falso.
+func servicioConAvisos() (*ServicioPlanes, *avisadorFalso) {
+	repo := NuevoRepositorioMemoria(map[uint]PlanNutricional{
+		7: {ID: 7, IdMascota: 1, Estado: "pendiente", Dueno: "Ana Cliente"},
+	})
 	av := &avisadorFalso{}
-
 	s := NuevoServicioPlanes(repo)
 	s.AvisarCon(av)
+	return s, av
+}
 
-	_, err := s.CambiarEstado(7, "activo")
+func TestCambiarEstadoAvisaALaDuena(t *testing.T) {
+	s, av := servicioConAvisos()
+
+	if _, err := s.CambiarEstado(7, "activo"); err != nil {
+		t.Fatal(err)
+	}
+	if len(av.quien) != 1 || av.quien[0] != "Ana Cliente" {
+		t.Fatalf("se esperaba un aviso para Ana Cliente y se avisó a %v", av.quien)
+	}
+	if av.avisos[0].ID != 7 || av.avisos[0].Tipo != "estado_cambiado" || av.avisos[0].Estado != "activo" {
+		t.Fatalf("el aviso tiene que traer tipo, id y estado: %+v", av.avisos[0])
+	}
+}
+
+func TestTransicionProhibidaNoAvisa(t *testing.T) {
+	s, av := servicioConAvisos()
+
+	// De pendiente a finalizado no se puede pasar.
+	if _, err := s.CambiarEstado(7, "finalizado"); err == nil {
+		t.Fatal("de pendiente a finalizado tenía que fallar")
+	}
+	if len(av.quien) != 0 {
+		t.Fatalf("no cambió nada y se avisó a %v", av.quien)
+	}
+}
+
+// El dueño sale del token: aunque el cuerpo traiga "dueno", se ignora.
+func TestCrearPlanTomaElDuenoDelToken(t *testing.T) {
+	token, err := tokensDePrueba.Emitir(sesion.Usuario{ID: 1, Nombre: "Ana Cliente", Rol: sesion.RolCliente})
 	if err != nil {
 		t.Fatal(err)
 	}
+	r := chi.NewRouter()
+	(&Manejador{Planes: map[uint]PlanNutricional{}}).Rutas(r, tokensDePrueba)
 
-	if len(av.avisos) != 1 {
-		t.Fatalf("se esperaba 1 aviso, se recibieron %d", len(av.avisos))
+	cuerpo := `{"id_mascota":1,"descripcion":"Dieta","dueno":"Otra Persona"}`
+	pet := httptest.NewRequest(http.MethodPost, "/planes", strings.NewReader(cuerpo))
+	pet.Header.Set("Authorization", "Bearer "+token)
+	pet.Header.Set("Content-Type", "application/json")
+	res := httptest.NewRecorder()
+	r.ServeHTTP(res, pet)
+
+	if res.Code != http.StatusCreated {
+		t.Fatalf("se esperaba 201 y llegó %d: %s", res.Code, res.Body.String())
 	}
-
-	if av.quien[0] != "42" {
-		t.Fatalf("se esperaba identificar al propietario 42, se recibió %s", av.quien[0])
-	}
-
-	if av.avisos[0].ID != 7 {
-		t.Fatalf("se esperaba el plan 7, se recibió %d", av.avisos[0].ID)
-	}
-
-	if av.avisos[0].Estado != "activo" {
-		t.Fatalf("se esperaba estado activo, se recibió %s", av.avisos[0].Estado)
-	}
-
-	if av.avisos[0].Tipo != "estado_cambiado" {
-		t.Fatalf("tipo de aviso incorrecto: %s", av.avisos[0].Tipo)
+	if !strings.Contains(res.Body.String(), `"dueno":"Ana Cliente"`) {
+		t.Fatalf("el plan tenía que quedar a nombre de Ana Cliente: %s", res.Body.String())
 	}
 }
 
-// Comprueba que una transición prohibida no envíe avisos.
-func TestTransicionProhibidaNoEnviaAviso(t *testing.T) {
-	planes := map[uint]PlanNutricional{
-		7: {
-			ID:        7,
-			IdUsuario: 42,
-			IdMascota: 3,
-			Estado:    "pendiente",
-		},
-	}
+func TestSinAvisadorElServicioNoAvisa(t *testing.T) {
+	repo := NuevoRepositorioMemoria(map[uint]PlanNutricional{
+		7: {ID: 7, Estado: "pendiente", Dueno: "Ana Cliente"},
+	})
+	s := NuevoServicioPlanes(repo) // sin AvisarCon
 
-	repo := NuevoRepositorioMemoria(planes)
-	av := &avisadorFalso{}
-
-	s := NuevoServicioPlanes(repo)
-	s.AvisarCon(av)
-
-	_, err := s.CambiarEstado(7, "finalizado")
-	if err == nil {
-		t.Fatal("se esperaba un error por transición prohibida")
-	}
-
-	if len(av.avisos) != 0 {
-		t.Fatalf("no se esperaba ningún aviso, se recibieron %d", len(av.avisos))
+	if _, err := s.CambiarEstado(7, "activo"); err != nil {
+		t.Fatalf("sin avisador el servicio tiene que funcionar igual: %v", err)
 	}
 }

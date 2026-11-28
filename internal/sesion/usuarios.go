@@ -10,7 +10,7 @@ import (
 	"mesa-ayuda/internal/respuesta"
 )
 
-// Usuario para login y tokens.
+// Usuario para login y tokens
 type Usuario struct {
 	ID        uint   `json:"id" gorm:"primaryKey"`
 	Nombre    string `json:"nombre" gorm:"uniqueIndex"`
@@ -23,7 +23,7 @@ type Manejador struct {
 	Tokens *Tokens
 }
 
-// CrearUsuario maneja POST /usuarios.
+// CrearUsuario maneja POST /usuarios
 func CrearUsuario(w http.ResponseWriter, r *http.Request) {
 	var datos struct {
 		Nombre string `json:"nombre"`
@@ -36,14 +36,16 @@ func CrearUsuario(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Generar hash de la clave
 	hash, err := bcrypt.GenerateFromPassword([]byte(datos.Clave), bcrypt.DefaultCost)
 	if err != nil {
 		respuesta.Error(w, http.StatusInternalServerError, "error_hash", "no se pudo generar el hash")
 		return
 	}
 
+	// Crear usuario en memoria (sin DB real)
 	u := Usuario{
-		ID:        1,
+		ID:        1, // 👈 aquí puedes luego usar GORM para autoincrementar
 		Nombre:    datos.Nombre,
 		Rol:       datos.Rol,
 		ClaveHash: string(hash),
@@ -52,7 +54,7 @@ func CrearUsuario(w http.ResponseWriter, r *http.Request) {
 	respuesta.Exito(w, http.StatusCreated, u)
 }
 
-// Login: POST /login.
+// Login: POST /login
 func (m *Manejador) Login(w http.ResponseWriter, r *http.Request) {
 	var pedido struct {
 		Usuario string `json:"usuario"`
@@ -74,6 +76,7 @@ func (m *Manejador) Login(w http.ResponseWriter, r *http.Request) {
 			Rol:    RolCliente,
 		}
 
+	// Otra clienta: no debe recibir los avisos de los planes de Ana.
 	case pedido.Usuario == "Eva Cliente" && pedido.Clave == "eva-2026":
 		u = Usuario{
 			ID:     3,
@@ -81,7 +84,7 @@ func (m *Manejador) Login(w http.ResponseWriter, r *http.Request) {
 			Rol:    RolCliente,
 		}
 
-	case pedido.Usuario == "Luis Veterinario" && pedido.Clave == "veterinario123":
+	case pedido.Usuario == "Luis Veterinario" &&pedido.Clave == "veterinario123":
 		u = Usuario{
 			ID:     2,
 			Nombre: "Luis Veterinario",

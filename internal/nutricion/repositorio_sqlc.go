@@ -46,12 +46,12 @@ func (r *RepositorioPlanesSqlc) Obtener(id uint) (PlanNutricional, error) {
 
 	return PlanNutricional{
 		ID:          uint(fila.ID),
-		IdUsuario:   uint(fila.IDUsuario),
 		IdMascota:   uint(fila.IDMascota),
 		Estado:      fila.Estado,
 		Descripcion: fila.Descripcion,
 		FechaInicio: fila.FechaInicio,
 		FechaFin:    fila.FechaFin,
+		Dueno:       fila.Dueno,
 	}, nil
 }
 
@@ -61,12 +61,12 @@ func (r *RepositorioPlanesSqlc) Guardar(plan PlanNutricional) error {
 		context.Background(),
 		filas.GuardarPlanParams{
 			ID:          int64(plan.ID),
-			IDUsuario:   int64(plan.IdUsuario),
 			IDMascota:   int64(plan.IdMascota),
 			Estado:      plan.Estado,
 			Descripcion: plan.Descripcion,
 			FechaInicio: plan.FechaInicio,
 			FechaFin:    plan.FechaFin,
+			Dueno:       plan.Dueno,
 		},
 	)
 

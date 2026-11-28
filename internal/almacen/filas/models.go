@@ -4,22 +4,12 @@
 
 package filas
 
-type Mascota struct {
-	ID          int64
-	IDUsuario   int64
-	Nombre      string
-	Especie     string
-	Raza        string
-	Peso        string
-	EstadoSalud string
-}
-
 type PlanNutricional struct {
 	ID          int64
-	IDUsuario   int64
 	IDMascota   int64
 	Estado      string
 	Descripcion string
 	FechaInicio string
 	FechaFin    string
+	Dueno       string
 }

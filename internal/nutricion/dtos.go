@@ -23,6 +23,7 @@ type PlanNutricionalRespuesta struct {
 	Descripcion string `json:"descripcion"`
 	FechaInicio string `json:"fecha_inicio"`
 	FechaFin    string `json:"fecha_fin"`
+	Dueno       string `json:"dueno"`
 }
 
 func nuevaRespuesta(p PlanNutricional) PlanNutricionalRespuesta {
@@ -33,5 +34,6 @@ func nuevaRespuesta(p PlanNutricional) PlanNutricionalRespuesta {
 		Descripcion: p.Descripcion,
 		FechaInicio: p.FechaInicio,
 		FechaFin:    p.FechaFin,
+		Dueno:       p.Dueno,
 	}
 }

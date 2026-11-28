@@ -22,15 +22,14 @@ import (
 	"mesa-ayuda/internal/tickets"
 )
 
-// El mismo origen se utiliza tanto para CORS como para el WebSocket.
-const origenFront = "http://localhost:5173"
-
 func main() {
 	r := chi.NewRouter()
 
 	// CORS arriba de todo.
 	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins: []string{origenFront},
+		AllowedOrigins: []string{
+			"http://localhost:5173",
+		},
 		AllowedMethods: []string{
 			"GET",
 			"POST",
@@ -47,6 +46,7 @@ func main() {
 	}))
 
 	// Obtiene la IP desde la conexión TCP.
+	// Esta IP se utiliza para limitar los intentos de login.
 	r.Use(chimiddleware.ClientIPFromRemoteAddr)
 
 	r.Use(middleware.Registro)
@@ -114,7 +114,10 @@ func main() {
 		log.Fatal("no se pudo conectar con PostgreSQL: ", err)
 	}
 
-	// Las migraciones se realizan por separado con migrar.go.
+	// IMPORTANTE:
+	// La API ya no ejecuta AutoMigrate.
+	// Las migraciones se realizan por separado con migrar.go y
+	// DATABASE_ADMIN_URL, utilizando el usuario administrador.
 
 	// ---------------------------------------------------------
 	// Datos iniciales de prueba
@@ -160,21 +163,7 @@ func main() {
 		conexion,
 	)
 
-	// Servicio de planes.
 	servicioPlanes := nutricion.NuevoServicioPlanes(repoSqlc)
-
-	// Conectar el repositorio de mascotas para identificar
-	// al propietario de cada mascota.
-	servicioPlanes.ConfigurarRepositorioMascotas(repoGORM)
-
-	// ---------------------------------------------------------
-	// Avisos en tiempo real por WebSocket
-	// ---------------------------------------------------------
-	avisos := nutricion.NuevosAvisos(tokens, origenFront)
-
-	// El servicio avisa al propietario cuando cambia
-	// el estado de su plan nutricional.
-	servicioPlanes.AvisarCon(avisos)
 
 	manejadorNutricion := &nutricion.Manejador{
 		DB:       db,
@@ -183,10 +172,6 @@ func main() {
 	}
 
 	manejadorNutricion.Rutas(r, tokens)
-
-	// La ruta WebSocket queda fuera del guardia.
-	// El token se comprueba dentro de Conectar antes de Accept.
-	r.Get("/ws", avisos.Conectar)
 
 	// ---------------------------------------------------------
 	// Ruta exclusiva para veterinarios
@@ -204,7 +189,8 @@ func main() {
 	log.Fatal(http.ListenAndServe(":8080", r))
 }
 
-// porIP obtiene la IP que ClientIPFromRemoteAddr dejó en el contexto.
+// porIP obtiene la IP que ClientIPFromRemoteAddr dejó en el contexto
+// y la utiliza como clave del limitador.
 func porIP(r *http.Request) (string, error) {
 	ip := chimiddleware.GetClientIP(r.Context())
 	return httprate.CanonicalizeIP(ip), nil

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 )
 
 var ErrEstadoInvalido = errors.New("estado solicitado no permitido")
@@ -18,24 +17,17 @@ var siguientes = map[string][]string{
 }
 
 type ServicioPlanes struct {
-	Repositorio         RepositorioPlanes
-	RepositorioMascotas RepositorioMascotas
-	avisos              Avisador
+	Repositorio RepositorioPlanes
+	avisos      Avisador // si es nil, el servicio no avisa
 }
 
 func NuevoServicioPlanes(repo RepositorioPlanes) *ServicioPlanes {
 	return &ServicioPlanes{Repositorio: repo}
 }
 
-// ConfigurarRepositorioMascotas permite configurar el repositorio de mascotas.
-func (s *ServicioPlanes) ConfigurarRepositorioMascotas(repo RepositorioMascotas) {
-	s.RepositorioMascotas = repo
-}
-
-// AvisarCon configura el sistema encargado de enviar avisos.
-func (s *ServicioPlanes) AvisarCon(a Avisador) {
-	s.avisos = a
-}
+// AvisarCon conecta los avisos. Sin llamarla, el servicio funciona igual,
+// sin avisar: por eso las pruebas anteriores no cambian.
+func (s *ServicioPlanes) AvisarCon(a Avisador) { s.avisos = a }
 
 // Crear crea un nuevo plan nutricional.
 // El estado inicial siempre lo decide el servidor.
@@ -49,7 +41,6 @@ func (s *ServicioPlanes) Crear(plan PlanNutricional) (PlanNutricional, error) {
 	return plan, nil
 }
 
-// CambiarEstado modifica el estado de un plan y avisa a su propietario.
 func (s *ServicioPlanes) CambiarEstado(id uint, nuevoEstado string) (PlanNutricional, error) {
 	if _, existe := siguientes[nuevoEstado]; !existe {
 		return PlanNutricional{}, ErrEstadoInvalido
@@ -71,23 +62,14 @@ func (s *ServicioPlanes) CambiarEstado(id uint, nuevoEstado string) (PlanNutrici
 
 	plan.Estado = nuevoEstado
 
-	// Primero se guarda el cambio.
 	if err := s.Repositorio.Guardar(plan); err != nil {
 		return PlanNutricional{}, err
 	}
 
-	// Después de guardar correctamente, se avisa al propietario.
+	// Después de guardar: no se avisa de algo que no quedó en la base.
+	// Se le avisa al dueño del plan, y a nadie más.
 	if s.avisos != nil {
-		propietarioID := strconv.FormatUint(uint64(plan.IdUsuario), 10)
-
-		s.avisos.Enviar(
-			propietarioID,
-			Aviso{
-				Tipo:   "estado_cambiado",
-				ID:     plan.ID,
-				Estado: plan.Estado,
-			},
-		)
+		s.avisos.Enviar(plan.Dueno, Aviso{Tipo: "estado_cambiado", ID: plan.ID, Estado: plan.Estado})
 	}
 
 	return plan, nil
