@@ -544,3 +544,13 @@ El origen sirve aunque haya token: el token prueba quién es, pero si otra pági
 Dónde quedó escrito el token: nuestro `middleware.Registro` escribe `r.URL.Path`, no la dirección completa, así que en `logs_avisos.txt` la línea queda como `GET /ws - 101` y el token no aparece. Sí queda en el historial del navegador, en la pestaña Red de las herramientas de desarrollo y en cualquier proxy que registre la URL completa.
 
 Si el token vence con la conexión abierta, la conexión sigue viva: el token se revisa una sola vez, al conectar. La sesión vencida sigue recibiendo avisos hasta que se cierre la pestaña; al reconectar, `Leer` devuelve `ErrVencido` y responde 401.
+
+## Semana 13 · reto: lo nuevo, al negocio
+
+### D4 · Cómo sabe a quién avisar
+
+El rol de cada conexión sale del mismo token que revisa `Conectar`: `Suscribir(s.Nombre, s.Rol)` guarda, junto al canal, el rol con que se inició sesión (`conexion{canal, rol}`).
+
+Qué rol se entera se decide en `Avisos`, configurado en `main.go` con `transporte.NuevosAvisos(tokens, origenFront, sesion.RolVeterinario)`. `ServicioPlanes.Crear` solo llama a `EnviarAlNegocio(plan.Dueno, Aviso{Tipo: "plan_nuevo", …})` después de guardar, sin nombrar ningún rol. Así el servicio sigue sin saber de WebSocket ni de quién administra, y cambiar el rol que administra es cambiar una línea de `main.go`. `EnviarAlNegocio` salta al creador y a toda conexión cuyo rol no sea el que administra. `TestRetoAvisaALosQueAdministran` conecta dos veterinarios y dos clientas: solo los veterinarios reciben `plan_nuevo`.
+
+Si a alguien le cambian el rol con la conexión abierta, `Avisos` sigue usando el rol que tenía el token al conectar: seguiría recibiendo (o dejaría de recibir) los planes nuevos hasta que cierre y vuelva a abrir la pestaña con un token nuevo. Además, el token dura una hora y también lleva el rol viejo.

@@ -15,34 +15,43 @@ import (
 	"mesa-ayuda/internal/sesion"
 )
 
-// Avisos guarda, por persona (el Nombre del token), los canales de sus
-// conexiones abiertas. Una persona puede tener varias: el celular y la
-// computadora.
+// conexion es una pestaña abierta: su canal y el rol con que inició sesión.
+// El rol sale del token en Conectar (reto).
+type conexion struct {
+	canal chan nutricion.Aviso
+	rol   string
+}
+
+// Avisos guarda, por persona (el Nombre del token), las conexiones abiertas.
+// Una persona puede tener varias: el celular y la computadora.
 type Avisos struct {
-	tokens     *sesion.Tokens
-	origen     string // el front que puede abrir el WebSocket (el mismo de CORS)
-	mu         sync.Mutex
-	conexiones map[string][]chan nutricion.Aviso
+	tokens        *sesion.Tokens
+	origen        string // el front que puede abrir el WebSocket (el mismo de CORS)
+	rolAdministra string // el rol que se entera de los planes nuevos (reto)
+	mu            sync.Mutex
+	conexiones    map[string][]conexion
 }
 
 // Comprobación en tiempo de compilación: Avisos cumple nutricion.Avisador.
 var _ nutricion.Avisador = (*Avisos)(nil)
 
-// NuevosAvisos recibe los tokens para revisar la sesión y el origen del front.
-func NuevosAvisos(tokens *sesion.Tokens, origen string) *Avisos {
+// NuevosAvisos recibe los tokens para revisar la sesión, el origen del front
+// y el rol que administra el negocio (el que recibe los planes nuevos).
+func NuevosAvisos(tokens *sesion.Tokens, origen, rolAdministra string) *Avisos {
 	return &Avisos{
-		tokens:     tokens,
-		origen:     origen,
-		conexiones: map[string][]chan nutricion.Aviso{},
+		tokens:        tokens,
+		origen:        origen,
+		rolAdministra: rolAdministra,
+		conexiones:    map[string][]conexion{},
 	}
 }
 
-// Suscribir anota una conexión nueva de quien.
-func (a *Avisos) Suscribir(quien string) chan nutricion.Aviso {
+// Suscribir anota una conexión nueva de quien, con su rol.
+func (a *Avisos) Suscribir(quien, rol string) chan nutricion.Aviso {
 	c := make(chan nutricion.Aviso, 8)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.conexiones[quien] = append(a.conexiones[quien], c)
+	a.conexiones[quien] = append(a.conexiones[quien], conexion{canal: c, rol: rol})
 	return c
 }
 
@@ -52,7 +61,7 @@ func (a *Avisos) Quitar(quien string, c chan nutricion.Aviso) {
 	defer a.mu.Unlock()
 	lista := a.conexiones[quien]
 	for i := range lista {
-		if lista[i] == c {
+		if lista[i].canal == c {
 			a.conexiones[quien] = append(lista[:i], lista[i+1:]...)
 			break
 		}
@@ -67,7 +76,24 @@ func (a *Avisos) Enviar(quien string, av nutricion.Aviso) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, c := range a.conexiones[quien] {
-		entregar(c, av)
+		entregar(c.canal, av)
+	}
+}
+
+// EnviarAlNegocio (reto) escribe en las conexiones abiertas con el rol que
+// administra. Nadie del otro rol lo recibe, y tampoco quien lo creó.
+func (a *Avisos) EnviarAlNegocio(creador string, av nutricion.Aviso) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for quien, lista := range a.conexiones {
+		if quien == creador {
+			continue
+		}
+		for _, c := range lista {
+			if c.rol == a.rolAdministra {
+				entregar(c.canal, av)
+			}
+		}
 	}
 }
 
@@ -98,7 +124,7 @@ func (a *Avisos) Conectar(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.CloseNow()
 
-	canal := a.Suscribir(s.Nombre)
+	canal := a.Suscribir(s.Nombre, s.Rol)
 	defer a.Quitar(s.Nombre, canal)
 
 	// Este WebSocket solo envía. context.Background() y no r.Context(): así

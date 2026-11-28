@@ -38,6 +38,12 @@ func (s *ServicioPlanes) Crear(plan PlanNutricional) (PlanNutricional, error) {
 		return PlanNutricional{}, err
 	}
 
+	// Reto: después de guardar, se avisa al negocio que hay un plan nuevo.
+	// El servicio no sabe qué rol administra: eso lo decide Avisos.
+	if s.avisos != nil {
+		s.avisos.EnviarAlNegocio(plan.Dueno, Aviso{Tipo: "plan_nuevo", ID: plan.ID, Estado: plan.Estado})
+	}
+
 	return plan, nil
 }
 

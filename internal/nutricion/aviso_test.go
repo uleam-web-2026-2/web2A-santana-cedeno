@@ -15,11 +15,19 @@ import (
 type avisadorFalso struct {
 	quien  []string
 	avisos []Aviso
+	// lo que se envió al negocio (reto)
+	creadores []string
+	nuevos    []Aviso
 }
 
 func (a *avisadorFalso) Enviar(quien string, av Aviso) {
 	a.quien = append(a.quien, quien)
 	a.avisos = append(a.avisos, av)
+}
+
+func (a *avisadorFalso) EnviarAlNegocio(creador string, av Aviso) {
+	a.creadores = append(a.creadores, creador)
+	a.nuevos = append(a.nuevos, av)
 }
 
 // servicioConAvisos arma el servicio con un repositorio en memoria que
@@ -57,6 +65,26 @@ func TestTransicionProhibidaNoAvisa(t *testing.T) {
 	}
 	if len(av.quien) != 0 {
 		t.Fatalf("no cambió nada y se avisó a %v", av.quien)
+	}
+}
+
+// Reto: crear un plan le avisa al negocio, con el creador para excluirlo.
+// El servicio no nombra ningún rol: solo llama a EnviarAlNegocio.
+func TestRetoCrearAvisaAlNegocio(t *testing.T) {
+	s, av := servicioConAvisos()
+
+	creado, err := s.Crear(PlanNutricional{IdMascota: 1, Descripcion: "Dieta", Dueno: "Ana Cliente"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(av.nuevos) != 1 || av.nuevos[0].Tipo != "plan_nuevo" || av.nuevos[0].ID != creado.ID {
+		t.Fatalf("se esperaba un aviso plan_nuevo con id %d y llegó %+v", creado.ID, av.nuevos)
+	}
+	if av.creadores[0] != "Ana Cliente" {
+		t.Fatalf("el creador tiene que ser Ana Cliente y fue %q", av.creadores[0])
+	}
+	if len(av.quien) != 0 {
+		t.Fatalf("crear no le avisa al dueño por Enviar, y se avisó a %v", av.quien)
 	}
 }
 

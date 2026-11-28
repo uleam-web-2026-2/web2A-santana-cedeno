@@ -24,7 +24,7 @@ var tokensDePrueba = sesion.NuevosTokens("secreto-solo-de-las-pruebas")
 // con la ruta /ws. Devuelve su dirección ws:// y los avisos, para enviar.
 func servidorDeAvisos(t *testing.T) (string, *Avisos) {
 	t.Helper()
-	avisos := NuevosAvisos(tokensDePrueba, origenDePrueba)
+	avisos := NuevosAvisos(tokensDePrueba, origenDePrueba, sesion.RolVeterinario)
 	srv := httptest.NewServer(http.HandlerFunc(avisos.Conectar))
 	t.Cleanup(srv.Close)
 	return "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws", avisos
@@ -73,7 +73,7 @@ func leerAviso(c *websocket.Conn, plazo time.Duration) (nutricion.Aviso, bool) {
 // En main.go, /ws pasa por middleware.Registro, que envuelve el
 // ResponseWriter. Esta prueba comprueba que aun así el WebSocket se abre.
 func TestWebSocketDetrasDelRegistroSeAbre(t *testing.T) {
-	avisos := NuevosAvisos(tokensDePrueba, origenDePrueba)
+	avisos := NuevosAvisos(tokensDePrueba, origenDePrueba, sesion.RolVeterinario)
 	srv := httptest.NewServer(middleware.Registro(http.HandlerFunc(avisos.Conectar)))
 	t.Cleanup(srv.Close)
 	url := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws"
@@ -123,5 +123,51 @@ func TestElAvisoLlegaSoloALaDuena(t *testing.T) {
 	// A Eva, del mismo rol, en medio segundo no le llega nada.
 	if ajeno, ok := leerAviso(eva, 500*time.Millisecond); ok {
 		t.Fatalf("a Eva le llegó un aviso de Ana: %+v", ajeno)
+	}
+}
+
+// Reto: al crear un plan, los dos veterinarios conectados reciben el aviso;
+// la clienta que lo creó y otra clienta, no.
+func TestRetoAvisaALosQueAdministran(t *testing.T) {
+	url, avisos := servidorDeAvisos(t)
+	luis := conectado(t, url, "Luis Veterinario", sesion.RolVeterinario)
+	marta := conectado(t, url, "Marta Veterinaria", sesion.RolVeterinario)
+	ana := conectado(t, url, "Ana Cliente", sesion.RolCliente)
+	eva := conectado(t, url, "Eva Cliente", sesion.RolCliente)
+	time.Sleep(100 * time.Millisecond)
+
+	avisos.EnviarAlNegocio("Ana Cliente", nutricion.Aviso{Tipo: "plan_nuevo", ID: 9, Estado: "pendiente"})
+
+	for nombre, c := range map[string]*websocket.Conn{"Luis": luis, "Marta": marta} {
+		av, ok := leerAviso(c, 2*time.Second)
+		if !ok {
+			t.Fatalf("a %s (veterinario) no le llegó el plan nuevo", nombre)
+		}
+		if av.Tipo != "plan_nuevo" || av.ID != 9 {
+			t.Fatalf("a %s le llegó %+v", nombre, av)
+		}
+	}
+	for nombre, c := range map[string]*websocket.Conn{"Ana (creadora)": ana, "Eva": eva} {
+		if av, ok := leerAviso(c, 500*time.Millisecond); ok {
+			t.Fatalf("a %s (cliente) le llegó %+v", nombre, av)
+		}
+	}
+}
+
+// Reto, restricción 3: el aviso de cambio de estado sigue llegando solo al
+// dueño, aunque haya veterinarios conectados.
+func TestRetoElCambioDeEstadoSigueSiendoSoloDelDueno(t *testing.T) {
+	url, avisos := servidorDeAvisos(t)
+	ana := conectado(t, url, "Ana Cliente", sesion.RolCliente)
+	luis := conectado(t, url, "Luis Veterinario", sesion.RolVeterinario)
+	time.Sleep(100 * time.Millisecond)
+
+	avisos.Enviar("Ana Cliente", nutricion.Aviso{Tipo: "estado_cambiado", ID: 9, Estado: "activo"})
+
+	if _, ok := leerAviso(ana, 2*time.Second); !ok {
+		t.Fatal("a Ana no le llegó su aviso")
+	}
+	if av, ok := leerAviso(luis, 500*time.Millisecond); ok {
+		t.Fatalf("a Luis le llegó el aviso de Ana: %+v", av)
 	}
 }

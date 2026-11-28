@@ -170,8 +170,10 @@ func main() {
 
 	servicioPlanes := nutricion.NuevoServicioPlanes(repoSqlc)
 
-	// Los avisos: el servicio avisa al dueño cuando cambia su plan.
-	avisos := transporte.NuevosAvisos(tokens, origenFront)
+	// Los avisos: el servicio avisa al dueño cuando cambia su plan y, en el
+	// reto, a los veterinarios conectados cuando se crea uno nuevo. Qué rol
+	// administra se decide aquí, no en el servicio.
+	avisos := transporte.NuevosAvisos(tokens, origenFront, sesion.RolVeterinario)
 	servicioPlanes.AvisarCon(avisos)
 
 	manejadorNutricion := &nutricion.Manejador{
