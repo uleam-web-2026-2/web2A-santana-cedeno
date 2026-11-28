@@ -1,0 +1,8 @@
+API: http://localhost:8080 · 2026-11-27 22:02:50
+1 sin token        GET   /mascotas                         -> 401
+2 login            POST  /login (Ana Cliente)              -> 200
+3 con token        GET   /mascotas (token de Ana)          -> 200
+  (preparación)    POST  /planes (token de Ana)            -> 201 · plan 4
+4 rol sin permiso  PATCH /planes/4 activo (Ana)            -> 403
+5 cambio permitido PATCH /planes/4 pendiente->activo (Luis) -> 200
+6 transición proh. PATCH /planes/4 activo->pendiente (Luis) -> 422

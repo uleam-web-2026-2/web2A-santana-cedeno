@@ -511,34 +511,36 @@ PostgreSQL respondió:
 
 Por tanto, el mínimo privilegio limita el alcance de un posible fallo, pero no evita por sí mismo una inyección SQL. Por esa razón se mantienen también las consultas parametrizadas y las demás defensas implementadas durante el taller.
 
-## Decisiones del taller 13 – Fase 3
+## Semana 13 · los avisos en tiempo real
 
-### D1. ¿Por qué se eligió WebSocket y no SSE o sondeo (polling)?
+### D1 · Por qué WebSocket y no SSE ni sondeo
 
-Se utilizó WebSocket porque es la tecnología solicitada para implementar el sistema de avisos en tiempo real durante este hito. Permite mantener una conexión abierta entre el servidor y el navegador, de manera que el servidor pueda enviar avisos cuando ocurre un evento relacionado con los planes nutricionales.
+Avisamos en un solo sentido, del servidor al navegador: cuando un veterinario cambia el estado de un `PlanNutricional` con `PATCH /planes/{id}` (por ejemplo de `pendiente` a `activo`), el dueño del plan recibe `{"tipo":"estado_cambiado","id":…,"estado":…}`.
 
-SSE también habría sido una alternativa válida para nuestro caso, porque los avisos solamente necesitan viajar desde el servidor hacia el navegador. Por tanto, no afirmamos que WebSocket sea indispensable para esta funcionalidad.
+El sondeo no nos basta: el cliente tendría que pedir `GET /planes/{id}` cada pocos segundos. Con un intervalo de 30 s el aviso tarda hasta 30 s en llegar y, con muchos clientes, la mayoría de esas peticiones responden «no cambió nada», aunque cada una pasa por el guardia y consulta la base de datos.
 
-El sondeo o polling fue descartado porque requiere que el navegador consulte repetidamente al servidor para comprobar si existen nuevos avisos, incluso cuando no hay novedades.
+Para avisos de un solo sentido SSE bastaría, y lo reconocemos. Elegimos WebSocket porque el hito 3 lo pide y porque el proyecto puede tener un cliente que no sea navegador (una app móvil para los dueños de mascotas): `EventSource` es del navegador, mientras que WebSocket tiene bibliotecas en todas las plataformas. También deja abierta la ida y vuelta (por ejemplo, que el cliente confirme que leyó el aviso).
 
-Como consideración, WebSocket mantiene conexiones abiertas y requiere controlar adecuadamente su ciclo de vida y consumo de recursos.
+Lo que nos cuesta: una dependencia nueva (`github.com/coder/websocket`), una conexión abierta por pestaña que ocupa memoria en la API, que `middleware.Registro` tuviera que exponer `Unwrap()` para que `Accept` pueda tomar la conexión, y que el token tenga que ir en la dirección (D3).
 
-### D2. ¿Quién recibe cada aviso y cómo se identifica al destinatario?
+### D2 · Quién recibe cada aviso
 
-Los avisos deben llegar únicamente al usuario propietario del plan nutricional correspondiente. Para identificar al destinatario se utiliza el identificador del usuario asociado al plan, evitando enviar notificaciones a otros usuarios.
+La llave del mapa de `Avisos` (`internal/transporte/avisos.go`) es el `Nombre` de la sesión que viene en el token (por ejemplo `"Ana Cliente"`). El dueño del plan está en el campo `Dueno` de `PlanNutricional` (columna `dueno` de `plan_nutricionals`), y `crearPlan` (`internal/nutricion/manejadores.go`) lo llena con `s.Nombre` del token, nunca con el cuerpo: `PlanNutricionalPeticion` ni siquiera tiene ese campo. Como las dos cosas salen del mismo token, coinciden letra por letra. La prueba `TestCrearPlanTomaElDuenoDelToken` lo comprueba mandando `"dueno":"Otra Persona"` en el cuerpo.
 
-El servidor obtiene la identidad del usuario a partir de la información de sesión y utiliza el identificador del propietario para relacionarlo con su conexión WebSocket. De esta manera, cuando se genera un aviso, se busca la conexión correspondiente al usuario que debe recibirlo.
+`ServicioPlanes.CambiarEstado` llama a `Enviar(plan.Dueno, …)` solo después de que `Guardar` no dio error; si la transición está prohibida no avisa a nadie (`TestTransicionProhibidaNoAvisa`). `Enviar` recorre solo `a.conexiones[quien]`, así que Eva Cliente, del mismo rol, no recibe el aviso de Ana (`TestElAvisoLlegaSoloALaDuena`).
 
-Si una conexión está lenta o no puede recibir el mensaje, se debe evitar que bloquee el envío de avisos a los demás usuarios y gestionar su desconexión cuando corresponda.
+Si la conexión está lenta, cada pestaña tiene un canal con espacio para 8 avisos. Si se llena, `entregar` usa `select` con `default` y ese aviso se pierde, en lugar de bloquear el `PATCH` y a los demás.
 
-Si existen dos instancias de la API, cada una mantiene sus propias conexiones en memoria. Por ello, un aviso generado en una instancia no necesariamente llegará a un usuario conectado a otra instancia. Para solucionar esta limitación en un sistema distribuido sería necesario utilizar un mecanismo compartido de mensajería, como Redis o un sistema de publicación y suscripción.
+Con dos copias de la API, cada una tiene su propio mapa en memoria. Si el `PATCH` llega a la copia A y Ana está conectada a la copia B, Ana no se entera. Hace falta algo compartido entre las copias (semana 14).
 
-### D3. ¿Por qué se utiliza el token en la dirección /ws y cómo se protege la conexión?
+### D3 · El token en la dirección
 
-El token de autenticación se envía al establecer la conexión con la ruta `/ws`, porque la conexión WebSocket se inicia mediante una solicitud HTTP que posteriormente se actualiza al protocolo WebSocket. Esto permite identificar y autenticar al usuario antes de establecer la comunicación.
+`/ws` se registra en `main.go` con `r.Get("/ws", avisos.Conectar)`, fuera del `r.Group` de `manejadorNutricion.Rutas`, donde está `sesion.Guardia`. El guardia busca la cabecera `Authorization`, y el navegador no deja ponerla al abrir un `WebSocket`: dentro del guardia, `/ws` respondería siempre 401. Por eso el token va en `?token=` y lo revisa `Conectar` con `tokens.Leer`.
 
-La ruta `/ws` debe quedar fuera de la protección HTTP habitual que exige un encabezado de autorización, porque el navegador no permite configurar libremente ese encabezado al utilizar la API WebSocket. Sin embargo, esto no significa que la conexión quede sin seguridad: el servidor debe validar el token recibido antes de aceptar la conexión.
+Se revisa antes de `websocket.Accept`: sin sesión, la respuesta es un 401 normal (`sin_sesion`) y nunca se abre la conexión ni se reserva un canal en el mapa.
 
-También se debe comprobar el origen de la solicitud para impedir conexiones desde sitios no autorizados. Si el token es inválido o el origen no está permitido, el servidor debe rechazar la conexión antes de realizar el proceso de actualización a WebSocket.
+El origen sirve aunque haya token: el token prueba quién es, pero si otra página roba o reutiliza el token desde otro sitio, `OriginPatterns: []string{origenFront}` hace que `Accept` responda 403. `origenFront` es la misma constante que usa CORS en `main.go`, así que se escribe una sola vez.
 
-Finalmente, si el token vence mientras la conexión permanece abierta, la conexión no se cierra automáticamente por el simple hecho de haber expirado el token. Por eso, es necesario controlar la vigencia de la sesión y cerrar la conexión o exigir una nueva autenticación cuando corresponda.
+Dónde quedó escrito el token: nuestro `middleware.Registro` escribe `r.URL.Path`, no la dirección completa, así que en `logs_avisos.txt` la línea queda como `GET /ws - 101` y el token no aparece. Sí queda en el historial del navegador, en la pestaña Red de las herramientas de desarrollo y en cualquier proxy que registre la URL completa.
+
+Si el token vence con la conexión abierta, la conexión sigue viva: el token se revisa una sola vez, al conectar. La sesión vencida sigue recibiendo avisos hasta que se cierre la pestaña; al reconectar, `Leer` devuelve `ErrVencido` y responde 401.
