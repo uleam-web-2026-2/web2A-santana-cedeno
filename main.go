@@ -22,14 +22,15 @@ import (
 	"mesa-ayuda/internal/tickets"
 )
 
+// El mismo origen se utiliza tanto para CORS como para el WebSocket.
+const origenFront = "http://localhost:5173"
+
 func main() {
 	r := chi.NewRouter()
 
 	// CORS arriba de todo.
 	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins: []string{
-			"http://localhost:5173",
-		},
+		AllowedOrigins: []string{origenFront},
 		AllowedMethods: []string{
 			"GET",
 			"POST",
@@ -166,6 +167,15 @@ func main() {
 	// al propietario de cada mascota.
 	servicioPlanes.ConfigurarRepositorioMascotas(repoGORM)
 
+	// ---------------------------------------------------------
+	// Avisos en tiempo real por WebSocket
+	// ---------------------------------------------------------
+	avisos := nutricion.NuevosAvisos(tokens, origenFront)
+
+	// El servicio avisa al propietario cuando cambia
+	// el estado de su plan nutricional.
+	servicioPlanes.AvisarCon(avisos)
+
 	manejadorNutricion := &nutricion.Manejador{
 		DB:       db,
 		Tokens:   tokens,
@@ -173,6 +183,10 @@ func main() {
 	}
 
 	manejadorNutricion.Rutas(r, tokens)
+
+	// La ruta WebSocket queda fuera del guardia.
+	// El token se comprueba dentro de Conectar antes de Accept.
+	r.Get("/ws", avisos.Conectar)
 
 	// ---------------------------------------------------------
 	// Ruta exclusiva para veterinarios
