@@ -35,7 +35,7 @@ CREATE TABLE eventos (
     operacion_en timestamptz                            -- primer pago aprobado con cupón
 );
 
-CREATE TABLE mascotas (
+CREATE TABLE mascota (
     id           bigserial PRIMARY KEY,
     nombre       text,
     especie      text,
@@ -45,7 +45,7 @@ CREATE TABLE mascotas (
     dueno        text NOT NULL DEFAULT '',
     creada_en    timestamptz
 );
-CREATE INDEX idx_mascotas_dueno ON mascotas (dueno);
+CREATE INDEX idx_mascota_dueno ON mascota (dueno);
 
 CREATE TABLE plan_nutricionals (
     id           bigserial PRIMARY KEY,
@@ -114,7 +114,7 @@ CREATE INDEX mensajes_pendientes ON cola.mensajes (tema, id) WHERE procesado_en 
 CREATE ROLE nutricion_api LOGIN PASSWORD '...' NOSUPERUSER NOCREATEDB NOCREATEROLE;
 GRANT CONNECT ON DATABASE nutricion_mascotas TO nutricion_api;
 GRANT USAGE ON SCHEMA public, cola TO nutricion_api;
-GRANT SELECT, INSERT, UPDATE ON usuarios, eventos, mascotas, plan_nutricionals,
+GRANT SELECT, INSERT, UPDATE ON usuarios, eventos, mascota, plan_nutricionals,
     detalle_nutricionals, cita, solicitudes_pago TO nutricion_api;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO nutricion_api;
 GRANT SELECT, INSERT, UPDATE ON cola.mensajes TO nutricion_api;

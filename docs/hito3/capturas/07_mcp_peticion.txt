@@ -1,0 +1,13 @@
+# Captura 07 · una acción por MCP y su aviso (prueba local, 2026-12-05)
+
+Luis Veterinario llama a la herramienta cambiar_estado en /mcp (token en Authorization: Bearer, omitido aquí):
+
+POST http://localhost:8080/mcp
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"cambiar_estado","arguments":{"id":11,"estado":"finalizado"}}}
+
+Respuesta del servidor MCP:
+
+event: message
+data: {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"descripcion\":\"Bajar de peso de forma gradual\",\"dueno\":\"Ana Cliente\",\"estado\":\"finalizado\",\"fecha_fin\":\"2027-02-08\",\"fecha_inicio\":\"2026-12-08\",\"id\":11,\"id_mascota\":1}"}],"structuredContent":{"descripcion":"Bajar de peso de forma gradual","dueno":"Ana Cliente","estado":"finalizado","fecha_fin":"2027-02-08","fecha_inicio":"2026-12-08","id":11,"id_mascota":1}}}
+
+En la misma vuelta, la ventana de Ana Cliente (07_mcp.png) recibió por WebSocket el aviso "Su plan #11 pasó a «Finalizado»" sin recargar.

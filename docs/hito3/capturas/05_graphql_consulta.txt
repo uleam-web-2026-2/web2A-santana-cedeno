@@ -1,0 +1,9 @@
+# Captura 05 · la consulta GraphQL que llena la pantalla de Reportes (prueba local, 2026-12-05)
+
+POST http://localhost:8080/graphql  (Luis Veterinario; un cliente recibe 403)
+
+{ planesPorEstado { estado cantidad } ventasPorEstado { estado cantidad montoCobrado } embudo { origen llegaron registrados conCupon } }
+
+Respuesta:
+
+{"data":{"planesPorEstado":[{"estado":"activo","cantidad":3},{"estado":"finalizado","cantidad":3},{"estado":"pagado","cantidad":3},{"estado":"pendiente","cantidad":2}],"ventasPorEstado":[{"estado":"aprobado","cantidad":3,"montoCobrado":7000}],"embudo":[{"origen":"instagram","llegaron":1,"registrados":1,"conCupon":0}]}}

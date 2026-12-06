@@ -1,0 +1,11 @@
+# Captura 03 · la base de pagos después de encender el servicio (prueba local, 2026-12-05)
+
+El plan 10 se pagó con pagos apagado (02) y se cobró una sola vez al volver (03):
+
+ plan_id |  estado  | monto |    cupon     | monto_cobrado | tarjeta_final 
+---------+----------+-------+--------------+---------------+---------------
+       8 | aprobado |  2500 | BIENVENIDA10 |          2250 | 4242
+       9 | aprobado |  2500 | BIENVENIDA10 |          2250 | 4242
+      10 | aprobado |  2500 |              |          2500 | 4242
+(3 filas)
+
