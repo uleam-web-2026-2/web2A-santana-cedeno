@@ -23,6 +23,7 @@ import (
 	"mesa-ayuda/internal/cola"
 	"mesa-ayuda/internal/consultas"
 	"mesa-ayuda/internal/cuentas"
+	"mesa-ayuda/internal/herramientas"
 	"mesa-ayuda/internal/middleware"
 	"mesa-ayuda/internal/modelos"
 	"mesa-ayuda/internal/nutricion"
@@ -163,6 +164,12 @@ func main() {
 	}
 	ayudante := asistente.Nuevo(modelo, 12*time.Second)
 	(&transporte.Asistente{Asistente: ayudante, Limite: limiteIA}).Rutas(r, tokens)
+
+	// ---------------------------------------------------------
+	// MCP: otra puerta al mismo servicio, con el mismo token. Va en el
+	// mismo programa: lo que hace la IA dispara el mismo aviso.
+	// ---------------------------------------------------------
+	r.Handle("/mcp", herramientas.Manejador(herramientas.Nuevo(servicioPlanes), tokens))
 
 	// ---------------------------------------------------------
 	// GraphQL: reportes del veterinario, con límite de profundidad
