@@ -154,6 +154,9 @@ async function nombresDeMascotas(lista) {
   try { return new Map((await (lista ?? api("GET", "/mascotas"))).map((m) => [m.id, m.nombre])); }
   catch { return new Map(); }
 }
+// La fecha de hoy en la hora del navegador, como la piden los <input type=date>
+// (AAAA-MM-DD): sirve de mínimo para no elegir días que ya pasaron.
+const hoy = () => new Date().toLocaleDateString("sv-SE");
 const mascota = (nombres, id) => (nombres.has(id) ? esc(nombres.get(id)) : `#${id}`);
 
 function avisar(texto, tipo = "info") {
@@ -171,6 +174,16 @@ function vacio(clave) { return `<p class="momento vacio">${TEXTOS[clave].vacio}<
 function fallo(clave) { return `<p class="momento error">${TEXTOS[clave].error}</p>`; }
 
 function formulario(el, enviar) {
+  // Si el navegador frena el envío (por ejemplo, una fecha que ya pasó), el
+  // motivo queda escrito en el formulario y no solo en un globo que se va.
+  el.addEventListener("invalid", (e) => {
+    if (el.dataset.frenado) return; // solo el primer campo con problema
+    el.dataset.frenado = "1";
+    setTimeout(() => delete el.dataset.frenado);
+    const salida = el.querySelector(".resultado");
+    const campo = e.target.closest("label")?.firstChild?.textContent.trim();
+    if (salida) { salida.textContent = `${campo ? campo + ": " : ""}${e.target.validationMessage}`; salida.className = "resultado error"; }
+  }, true);
   el.addEventListener("submit", async (e) => {
     e.preventDefault();
     const boton = el.querySelector("button[type=submit]");
@@ -348,8 +361,8 @@ async function planes() {
       </form>
       <form id="f" class="rejilla">
         <label>Mascota <select name="id_mascota" id="selMascota" required><option value="">Cargando sus mascotas…</option></select></label>
-        <label>Empieza <input name="fecha_inicio" type="date"></label>
-        <label>Termina <input name="fecha_fin" type="date"></label>
+        <label>Empieza <input name="fecha_inicio" type="date" min="${hoy()}"></label>
+        <label>Termina <input name="fecha_fin" type="date" min="${hoy()}"></label>
         <label class="ancho">Qué busca con el plan <textarea name="descripcion" id="desc" required rows="3" maxlength="500"></textarea></label>
         <button type="submit">Pedir el plan</button>
         <p class="resultado"></p>
@@ -370,6 +383,10 @@ async function planes() {
       ? ms.map((m) => `<option value="${m.id}">${esc(m.nombre)} (${esc(m.especie)})</option>`).join("")
       : `<option value="">Primero registre a su mascota</option>`;
   }).catch(() => { document.getElementById("selMascota").innerHTML = `<option value="">${TEXTOS.mascotas.error}</option>`; });
+
+  // El plan no puede terminar antes de empezar.
+  const inicioPlan = document.querySelector("#f [name=fecha_inicio]");
+  inicioPlan.addEventListener("change", () => { document.querySelector("#f [name=fecha_fin]").min = inicioPlan.value || hoy(); });
 
   formulario(document.getElementById("ia"), async (d) => {
     const salida = document.querySelector("#ia .resultado");
@@ -456,7 +473,7 @@ async function citas() {
       <h2>Agendar una cita</h2>
       <form id="f" class="rejilla">
         <label>Mascota <select name="id_mascota" id="selMascota" required></select></label>
-        <label>Fecha <input name="fecha" type="date" required></label>
+        <label>Fecha <input name="fecha" type="date" required min="${hoy()}"></label>
         <label class="ancho">Motivo <input name="motivo" required maxlength="200" placeholder="Control de peso"></label>
         <button type="submit">Agendar</button>
         <p class="resultado"></p>
