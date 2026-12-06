@@ -20,6 +20,7 @@ import (
 
 	"mesa-ayuda/internal/almacen"
 	"mesa-ayuda/internal/cola"
+	"mesa-ayuda/internal/consultas"
 	"mesa-ayuda/internal/cuentas"
 	"mesa-ayuda/internal/middleware"
 	"mesa-ayuda/internal/nutricion"
@@ -145,6 +146,16 @@ func main() {
 	// ---------------------------------------------------------
 	go cola.Escuchar(context.Background(), conexion, nutricion.TemaCobroResuelto,
 		2*time.Second, transporte.AtenderCobros(servicioPlanes))
+
+	// ---------------------------------------------------------
+	// GraphQL: reportes del veterinario, con límite de profundidad
+	// ---------------------------------------------------------
+	r.With(sesion.Guardia(tokens), sesion.RequiereRol(sesion.RolVeterinario)).
+		Handle("/graphql", consultas.Manejador(&consultas.Raiz{
+			Reportes:       nutricion.NuevoServicioReportes(&almacen.Reportes{DB: db}),
+			ServicioPlanes: servicioPlanes,
+			Clinica:        servicioClinica,
+		}))
 
 	// Ruta exclusiva para veterinarios (Hito 2).
 	r.With(

@@ -1,0 +1,53 @@
+# Reportes del veterinario. Solo lectura: no hay mutaciones.
+# Plan.mascota y Mascota.planes forman un ciclo: por eso el servidor
+# limita la profundidad de la consulta (MaxDepth).
+schema {
+  query: Query
+}
+
+type Query {
+  "Cuántos planes hay en cada estado."
+  planesPorEstado: [Conteo!]!
+  "Las solicitudes de pago por estado y lo cobrado (en centavos)."
+  ventasPorEstado: [Venta!]!
+  "Embudo de la red social: por origen, cuántos llegaron, se registraron y pagaron con cupón."
+  embudo: [FilaEmbudo!]!
+  "Los planes, con filtro opcional por estado."
+  planes(estado: String): [Plan!]!
+  "Una mascota por su número."
+  mascota(id: ID!): Mascota
+}
+
+type Conteo {
+  estado: String!
+  cantidad: Int!
+}
+
+type Venta {
+  estado: String!
+  cantidad: Int!
+  montoCobrado: Int!
+}
+
+type FilaEmbudo {
+  origen: String!
+  llegaron: Int!
+  registrados: Int!
+  conCupon: Int!
+}
+
+type Plan {
+  id: ID!
+  estado: String!
+  descripcion: String!
+  dueno: String!
+  mascota: Mascota
+}
+
+type Mascota {
+  id: ID!
+  nombre: String!
+  especie: String!
+  dueno: String!
+  planes: [Plan!]!
+}
