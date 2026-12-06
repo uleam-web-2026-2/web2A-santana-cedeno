@@ -1,0 +1,11 @@
+=== RUN   TestWebSocketDetrasDelRegistroSeAbre
+--- PASS: TestWebSocketDetrasDelRegistroSeAbre (0.01s)
+=== RUN   TestWebSocketSinTokenResponde401
+--- PASS: TestWebSocketSinTokenResponde401 (0.00s)
+=== RUN   TestWebSocketDesdeOtroOrigenResponde403
+--- PASS: TestWebSocketDesdeOtroOrigenResponde403 (0.00s)
+=== RUN   TestElAvisoLlegaSoloALaDuena
+2026/11/27 22:25:04 GET /ws - 101 (549.2µs)
+--- PASS: TestElAvisoLlegaSoloALaDuena (0.60s)
+PASS
+ok  	mesa-ayuda/internal/transporte	1.833s

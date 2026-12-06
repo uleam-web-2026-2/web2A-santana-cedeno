@@ -18,6 +18,12 @@ func (g *grabador) WriteHeader(codigo int) {
 	g.ResponseWriter.WriteHeader(codigo)
 }
 
+// Unwrap deja ver el ResponseWriter original. Sin esto, websocket.Accept
+// no encuentra el http.Hijacker y /ws no podría abrir la conexión.
+func (g *grabador) Unwrap() http.ResponseWriter {
+	return g.ResponseWriter
+}
+
 func Registro(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		inicio := time.Now()

@@ -1,0 +1,10 @@
+=== RUN   TestCambiarEstadoAvisaALaDuena
+--- PASS: TestCambiarEstadoAvisaALaDuena (0.00s)
+=== RUN   TestTransicionProhibidaNoAvisa
+--- PASS: TestTransicionProhibidaNoAvisa (0.00s)
+=== RUN   TestRetoCrearAvisaAlNegocio
+--- PASS: TestRetoCrearAvisaAlNegocio (0.00s)
+=== RUN   TestSinAvisadorElServicioNoAvisa
+--- PASS: TestSinAvisadorElServicioNoAvisa (0.00s)
+PASS
+ok  	mesa-ayuda/internal/nutricion	1.089s

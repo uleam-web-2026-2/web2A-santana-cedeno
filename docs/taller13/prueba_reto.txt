@@ -1,0 +1,6 @@
+=== RUN   TestRetoAvisaALosQueAdministran
+--- PASS: TestRetoAvisaALosQueAdministran (1.11s)
+=== RUN   TestRetoElCambioDeEstadoSigueSiendoSoloDelDueno
+--- PASS: TestRetoElCambioDeEstadoSigueSiendoSoloDelDueno (0.60s)
+PASS
+ok  	mesa-ayuda/internal/transporte	2.945s

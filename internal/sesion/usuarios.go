@@ -76,7 +76,15 @@ func (m *Manejador) Login(w http.ResponseWriter, r *http.Request) {
 			Rol:    RolCliente,
 		}
 
-	case pedido.Usuario == "Luis Veterinario" && pedido.Clave == "veterinario123":
+	// Otra clienta: no debe recibir los avisos de los planes de Ana.
+	case pedido.Usuario == "Eva Cliente" && pedido.Clave == "eva-2026":
+		u = Usuario{
+			ID:     3,
+			Nombre: "Eva Cliente",
+			Rol:    RolCliente,
+		}
+
+	case pedido.Usuario == "Luis Veterinario" &&pedido.Clave == "veterinario123":
 		u = Usuario{
 			ID:     2,
 			Nombre: "Luis Veterinario",
