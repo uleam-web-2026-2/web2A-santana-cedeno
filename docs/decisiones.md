@@ -554,3 +554,92 @@ El rol de cada conexión sale del mismo token que revisa `Conectar`: `Suscribir(
 Qué rol se entera se decide en `Avisos`, configurado en `main.go` con `transporte.NuevosAvisos(tokens, origenFront, sesion.RolVeterinario)`. `ServicioPlanes.Crear` solo llama a `EnviarAlNegocio(plan.Dueno, Aviso{Tipo: "plan_nuevo", …})` después de guardar, sin nombrar ningún rol. Así el servicio sigue sin saber de WebSocket ni de quién administra, y cambiar el rol que administra es cambiar una línea de `main.go`. `EnviarAlNegocio` salta al creador y a toda conexión cuyo rol no sea el que administra. `TestRetoAvisaALosQueAdministran` conecta dos veterinarios y dos clientas: solo los veterinarios reciben `plan_nuevo`.
 
 Si a alguien le cambian el rol con la conexión abierta, `Avisos` sigue usando el rol que tenía el token al conectar: seguiría recibiendo (o dejaría de recibir) los planes nuevos hasta que cierre y vuelva a abrir la pestaña con un token nuevo. Además, el token dura una hora y también lleva el rol viejo.
+
+---
+
+# Hito 3
+
+## 1. Broker o tabla de pendientes para la cola
+
+### Qué elegimos
+Una tabla de pendientes en PostgreSQL: `cola.mensajes` (`id`, `tema`, `cuerpo` jsonb, `creado_en`, `procesado_en`), en su propio esquema `cola`. La API deja `cobro_pedido` con un `INSERT` en la misma transacción que guarda la solicitud de pago (`internal/almacen/pagos.go`, `PedirCobro`). Pagos revisa la tabla cada 2 segundos (`pagos/internal/cola`, `Escuchar`), toma un mensaje con `FOR UPDATE SKIP LOCKED`, lo atiende y lo marca `procesado_en`; responde con `cobro_resuelto` en la misma tabla, que la API atiende igual (`transporte.AtenderCobros`).
+
+### Qué descartamos
+Un broker (RabbitMQ, Redis o NATS) y la llamada HTTP directa de la API a pagos.
+
+### Por qué
+Ya tenemos PostgreSQL en Neon y en `compose.yaml`; un broker sería un servicio más que publicar, pagar y vigilar, y el plan gratuito de Render no lo trae. Con la tabla, la solicitud y el mensaje se guardan en una sola transacción: no queda una solicitud sin mensaje ni un mensaje sin solicitud. Si pagos está apagado, el mensaje espera en la tabla y se procesa solo al volver (en menos de un minuto, porque revisa cada 2 s). Lo que pagamos: el sondeo cada 2 s (unas consultas vacías por minuto) y una latencia de hasta 2 s. Pagos entra con `pagos_cola`, que solo puede tocar `cola.mensajes`: no lee las tablas de la API.
+
+## 2. Cómo evitamos cobrar dos veces
+
+### Qué elegimos
+Una clave de idempotencia por pago: `clave`, generada por la API con `crypto/rand.Text()` al pedir el cobro, que viaja en `cobro_pedido` y es la `PRIMARY KEY` de la tabla `cobros` de pagos. `Registrar` hace `INSERT … ON CONFLICT (clave) DO NOTHING RETURNING`: si la clave ya estaba, no se cobra otra vez y se vuelve a publicar la respuesta que ya se dio. En la API, además, `ResolverSolicitud` solo cambia una solicitud que sigue `pendiente`, y `Pagar` no deja pedir otro pago si ya hay uno pendiente o aprobado (409). La prueba es `TestMismoPagoDosVecesSeCobraUnaVez` (`pagos/internal/cobros/cobros_test.go`), y `TestLaClaveRepetidaNoSeInsertaDosVeces` lo comprueba contra PostgreSQL en la integración continua.
+
+### Qué descartamos
+Usar el `id` del plan como clave, o revisar con un `SELECT` antes de insertar.
+
+### Por qué
+Con el `id` del plan no se podría volver a intentar un pago rechazado. El `SELECT` antes del `INSERT` deja una ventana en la que dos copias de pagos leen «no existe» y cobran las dos; la `PRIMARY KEY` la cierra en la base, que es la única que ve a las dos copias a la vez. La cola entrega «al menos una vez» (si pagos se cae después de cobrar y antes de marcar el mensaje, el mensaje vuelve): la clave es lo que hace que «al menos una vez» cobre una sola.
+
+## 3. WebSocket frente a SSE y sondeo
+
+### Qué elegimos
+WebSocket en `GET /ws?token=…` (`internal/transporte/avisos.go`). El token va en la dirección porque el navegador no deja poner cabeceras en un WebSocket; se revisa antes de aceptar la conexión. Cada aviso es `{"tipo","id","estado"}` y va solo a las conexiones de `plan.Dueno` (`Enviar`), o a los veterinarios para `plan_nuevo` (`EnviarAlNegocio`).
+
+### Qué descartamos
+El sondeo (pedir `GET /planes/{id}` cada pocos segundos) y SSE.
+
+### Por qué
+El sondeo hace que el aviso tarde lo que el intervalo y llena la API de peticiones que responden «no cambió nada». SSE bastaría para avisos de un solo sentido, y lo reconocemos; elegimos WebSocket porque el hito lo pide, porque una futura app móvil para dueños de mascotas tiene bibliotecas de WebSocket en todas las plataformas (EventSource es del navegador) y porque deja abierta la ida y vuelta. Con los pagos, el aviso `pago_aprobado` / `pago_rechazado` también sale por aquí: el dueño ve el resultado sin recargar.
+
+## 4. Por qué los reportes van por GraphQL y el resto por REST
+
+### Qué elegimos
+`POST /graphql` (graph-gophers/graphql-go, `internal/consultas`) solo para los reportes del veterinario: `planesPorEstado`, `ventasPorEstado` y `embudo`, más `planes` y `mascota` para explorar. Solo lectura, sin mutaciones. Detrás del guardia y de `RequiereRol(veterinario)`, y el servicio de reportes vuelve a revisar el rol. Límite de profundidad `graphql.MaxDepth(6)` (`ProfundidadMaxima`). El esquema está en `docs/esquema.graphql`.
+
+### Qué descartamos
+Un endpoint REST por reporte (`/reportes/planes`, `/reportes/ventas`, …) y pasar toda la API a GraphQL.
+
+### Por qué
+Los reportes cambian según lo que el veterinario quiere mirar: con GraphQL la pantalla pide justo las columnas que muestra, y un reporte nuevo es un campo más en el esquema, no una ruta, un DTO y un contrato nuevos. El resto de la API son operaciones con reglas (crear, cambiar estado, pagar) que encajan con los verbos y códigos de REST (201, 403, 422, 409), con el contrato OpenAPI y con el límite de tasa por ruta. El riesgo propio de GraphQL, la consulta anidada a propósito, existe en nuestro esquema por el ciclo `Plan.mascota` → `Mascota.planes`; `MaxDepth` la rechaza antes de ejecutarla.
+
+## 5. La plataforma del cliente
+
+### Qué elegimos
+Una aplicación web de una sola página en HTML, CSS y JavaScript sin compilar (`cliente/`), publicada como sitio estático en Render.
+
+### Qué descartamos
+Una app móvil (Flutter) y un framework web con compilación (React o Vue con Vite).
+
+### Por qué
+Nuestros usuarios llegan desde una publicación de Instagram o TikTok: un enlace que abre en el navegador del teléfono, sin instalar nada, es el camino más corto hasta el registro y el pago. Sin compilación no hay `node_modules`, ni paso de build en Render, ni versiones que se rompan a dos días de la entrega; el programa de revisión puede abrir cada pantalla y leer el texto visible. Lo que pagamos: menos ayuda del framework (el enrutador por `#` y el estado los escribimos a mano en `app.js`).
+
+## 6. Qué cambiamos por las pruebas con usuarios que no habríamos visto solos
+
+### Qué cambiamos
+(Se completa con la tabla de problemas de `docs/hito3/pruebas/resultados.md`: cada problema copiado de «Dónde se trabó», el cambio y su commit.)
+
+### Por qué
+(Por qué no lo habríamos visto sin las pruebas: lo que la persona esperaba y la pantalla o la API no le daba.)
+
+## 7. Los dos proveedores de IA y cómo se cambia de uno a otro
+
+### Qué elegimos
+Google Gemini (`gemini-3.5-flash-lite`) y Groq (`llama-3.3-70b-versatile`), detrás de la interfaz `asistente.Modelo` (`internal/asistente`). Cada proveedor es un adaptador en `internal/modelos` (`Gemini`, `Groq`) y `modelos.Elegir` arma el que dice la variable `PROVEEDOR_IA` (`gemini` o `groq`). Las claves van en `GEMINI_API_KEY` y `GROQ_API_KEY`, nunca en el código. La función es «sugerir un plan desde una frase» (`POST /planes/sugerir`): no guarda nada; la persona revisa y confirma con `POST /planes`.
+
+### Qué descartamos
+Usar el SDK de cada proveedor en el negocio, o un solo proveedor.
+
+### Por qué
+Con la interfaz, cambiar de proveedor es cambiar una variable en Render: el negocio, los manejadores y las pruebas no se tocan, y las pruebas usan un modelo falso, sin clave ni internet. Dos proveedores gratuitos nos cubren si uno se cae o nos limita. Si el modelo falla o tarda más de 12 s, la API responde 503 con un mensaje para el usuario («puede llenar el formulario a mano»), en menos de 15 s. Se limita a `LIMITE_IA_POR_HORA` (10) llamadas por usuario y por hora, contadas después del guardia; pasado el límite, 429. Al modelo va solo la frase, sin nombre ni correo.
+
+## 8. Qué herramientas expone el servidor MCP y cuáles dejamos fuera
+
+### Qué elegimos
+Cuatro herramientas en `POST /mcp` (`internal/herramientas`, SDK oficial de MCP para Go, Streamable HTTP sin sesiones): `mis_planes` (consulta), `ver_plan` (consulta), `crear_plan` (cambia algo: crea un plan pendiente a nombre de la persona) y `cambiar_estado` (cambia algo: solo el veterinario). El token va en `Authorization: Bearer` o en `?token=`; se revisa con el mismo `tokens.Leer` de la API, y cada herramienta llama al mismo servicio que los manejadores HTTP (`ListarPara`, `VerPara`, `CrearPor`, `CambiarEstadoPor`) con el `Quien` del token. Cada llamada queda en `slog` con herramienta, usuario y resultado.
+
+### Qué descartamos
+El pago, el registro y el inicio de sesión, y una herramienta para borrar.
+
+### Por qué
+Pagar exige la tarjeta, y no queremos que un número de tarjeta pase por un asistente de IA ni quede en su historial. Registrarse e iniciar sesión no tienen sentido: la herramienta ya actúa con el token de una persona. No hay borrado en la API, así que tampoco en MCP. Lo que sí exponemos cubre lo que un dueño o un veterinario le pediría a un asistente («¿qué planes tiene Luna?», «activa el plan 7»), con las mismas reglas: si Ana no puede activar un plan por la API, tampoco por MCP (403), y la transición prohibida da el mismo 422.

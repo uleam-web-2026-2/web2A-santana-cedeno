@@ -1,15 +1,455 @@
-openapi: 3.0.0
+openapi: 3.0.3
 
 info:
-  title: API Nutrición Mascotas
-  version: "1.0"
+  title: API NutriMascota
+  version: "3.0"
+  description: |
+    Planes de alimentación para mascotas. Dos roles: **cliente** (dueño de
+    mascotas: ve y crea lo suyo, paga sus planes) y **veterinario** (ve todo,
+    activa, finaliza o cancela planes y agrega la alimentación).
+
+    Todas las respuestas van en un sobre JSON: `{"ok": true, "datos": …}` o
+    `{"ok": false, "error": {"codigo": …, "mensaje": …}}`.
+
+    Fuera de este contrato REST: `GET /ws?token=…` (avisos por WebSocket),
+    `POST /mcp` (servidor MCP, Streamable HTTP) y `POST /graphql` (reportes,
+    esquema en `docs/esquema.graphql`).
   license:
     name: MIT
     url: https://opensource.org/licenses/MIT
 
 servers:
-  - url: http://127.0.0.1:8080
-    description: Servidor local de pruebas
+  - url: https://nutricion-mascotas-api.onrender.com
+    description: API publicada (en la máquina, http://localhost:8080)
+
+security:
+  - bearerAuth: []
+
+paths:
+  /registro:
+    post:
+      operationId: registrarse
+      summary: Crea una cuenta de cliente y devuelve su token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegistroPeticion"
+            example:
+              nombre: Carla Mendoza
+              correo: carla.mendoza@correo.ec
+              clave: croquetas-2026
+              origen: instagram
+              llegada_en: "2026-12-05T10:00:00-05:00"
+              acepta_contacto: true
+      responses:
+        "201":
+          description: Cuenta creada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SesionSobre"
+        "400":
+          $ref: "#/components/responses/JsonInvalido"
+        "409":
+          $ref: "#/components/responses/Conflicto"
+        "422":
+          $ref: "#/components/responses/DatosInvalidos"
+        "429":
+          $ref: "#/components/responses/Demasiadas"
+
+  /login:
+    post:
+      operationId: iniciarSesion
+      summary: Inicia sesión con nombre o correo y contraseña
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginPeticion"
+            example:
+              usuario: Ana Cliente
+              clave: secreta
+      responses:
+        "200":
+          description: Sesión iniciada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SesionSobre"
+        "400":
+          $ref: "#/components/responses/JsonInvalido"
+        "401":
+          $ref: "#/components/responses/SinSesion"
+        "422":
+          $ref: "#/components/responses/DatosInvalidos"
+        "429":
+          $ref: "#/components/responses/Demasiadas"
+
+  /mascotas:
+    get:
+      operationId: listarMascotas
+      summary: Lista las mascotas (las suyas; todas si es veterinario)
+      responses:
+        "200":
+          description: Lista de mascotas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MascotasSobre"
+        "401":
+          $ref: "#/components/responses/SinSesion"
+    post:
+      operationId: crearMascota
+      summary: Registra una mascota a nombre de quien inicia sesión
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MascotaPeticion"
+            example:
+              nombre: Luna
+              especie: gato
+              raza: Siamés
+              peso: 4 kg
+              estado_salud: Sana
+      responses:
+        "201":
+          description: Mascota creada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MascotaSobre"
+        "400":
+          $ref: "#/components/responses/JsonInvalido"
+        "401":
+          $ref: "#/components/responses/SinSesion"
+        "422":
+          $ref: "#/components/responses/DatosInvalidos"
+
+  /planes:
+    get:
+      operationId: listarPlanes
+      summary: Lista los planes (los suyos; todos si es veterinario)
+      parameters:
+        - name: estado
+          in: query
+          required: false
+          description: Filtra por estado
+          schema:
+            $ref: "#/components/schemas/EstadoPlan"
+      responses:
+        "200":
+          description: Lista de planes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanesSobre"
+        "401":
+          $ref: "#/components/responses/SinSesion"
+        "422":
+          $ref: "#/components/responses/DatosInvalidos"
+    post:
+      operationId: crearPlan
+      summary: Pide un plan de alimentación; queda pendiente
+      description: El dueño del plan sale del token, nunca del cuerpo.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlanPeticion"
+            example:
+              id_mascota: 1
+              descripcion: Bajar de peso de forma gradual con porciones medidas
+              fecha_inicio: "2026-12-07"
+              fecha_fin: "2027-01-07"
+      responses:
+        "201":
+          description: Plan creado en estado pendiente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanSobre"
+        "400":
+          $ref: "#/components/responses/JsonInvalido"
+        "401":
+          $ref: "#/components/responses/SinSesion"
+        "422":
+          $ref: "#/components/responses/DatosInvalidos"
+
+  /planes/sugerir:
+    post:
+      operationId: sugerirPlan
+      summary: Sugiere un plan con IA a partir de lo que cuenta el dueño
+      description: |
+        La frase pasa por un modelo de IA (Gemini o Groq, según
+        `PROVEEDOR_IA`). No se guarda nada: la persona revisa la sugerencia
+        y la confirma con `POST /planes`. Límite: `LIMITE_IA_POR_HORA`
+        llamadas por usuario y por hora (10 por defecto); después, 429.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SugerirPeticion"
+            example:
+              texto: Mi perro de 8 años pesa 30 kg, subió de peso y es muy inquieto
+      responses:
+        "200":
+          description: Plan sugerido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SugerenciaSobre"
+        "400":
+          $ref: "#/components/responses/JsonInvalido"
+        "401":
+          $ref: "#/components/responses/SinSesion"
+        "422":
+          $ref: "#/components/responses/DatosInvalidos"
+        "429":
+          $ref: "#/components/responses/Demasiadas"
+        "503":
+          description: El proveedor de IA falló o tardó; el mensaje es para el usuario
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Fallo"
+
+  /planes/{id}:
+    parameters:
+      - $ref: "#/components/parameters/IdPlan"
+    get:
+      operationId: verPlan
+      summary: Muestra un plan, si la persona lo puede ver
+      responses:
+        "200":
+          description: El plan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanSobre"
+        "400":
+          $ref: "#/components/responses/IdInvalido"
+        "401":
+          $ref: "#/components/responses/SinSesion"
+        "403":
+          $ref: "#/components/responses/Prohibido"
+        "404":
+          $ref: "#/components/responses/NoExiste"
+    patch:
+      operationId: cambiarEstadoPlan
+      summary: Cambia el estado de un plan (solo veterinario)
+      description: |
+        Máquina de estados: pendiente → activo o cancelado; activo →
+        finalizado o cancelado; pagado → finalizado o cancelado. A «pagado»
+        solo se llega con un pago aprobado: pedirlo aquí responde 422.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CambioEstado"
+            example:
+              estado: activo
+      responses:
+        "200":
+          description: Estado cambiado; se avisa al dueño por WebSocket
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanSobre"
+        "400":
+          $ref: "#/components/responses/JsonInvalido"
+        "401":
+          $ref: "#/components/responses/SinSesion"
+        "403":
+          $ref: "#/components/responses/Prohibido"
+        "404":
+          $ref: "#/components/responses/NoExiste"
+        "422":
+          $ref: "#/components/responses/DatosInvalidos"
+
+  /planes/{id}/detalles:
+    parameters:
+      - $ref: "#/components/parameters/IdPlan"
+    get:
+      operationId: listarDetallesPlan
+      summary: Lista la alimentación de un plan
+      responses:
+        "200":
+          description: Detalles del plan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DetallesSobre"
+        "400":
+          $ref: "#/components/responses/IdInvalido"
+        "401":
+          $ref: "#/components/responses/SinSesion"
+        "403":
+          $ref: "#/components/responses/Prohibido"
+        "404":
+          $ref: "#/components/responses/NoExiste"
+
+  /planes/{id}/pago:
+    parameters:
+      - $ref: "#/components/parameters/IdPlan"
+    post:
+      operationId: pagarPlan
+      summary: Pide el cobro de un plan activo (Pago de prueba)
+      description: |
+        Solo el dueño, con el plan activo. La API guarda la solicitud y deja
+        el mensaje `cobro_pedido` en `cola.mensajes`; responde 202 sin
+        esperar a pagos. El resultado llega por WebSocket (`pago_aprobado`
+        o `pago_rechazado`). Tarjetas: 4242424242424242 se aprueba,
+        4000000000000002 se rechaza. Cupón: BIENVENIDA10 (10 %).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PagoPeticion"
+            example:
+              tarjeta: "4242424242424242"
+              cupon: BIENVENIDA10
+      responses:
+        "202":
+          description: Pago pedido; queda pendiente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PagoSobre"
+        "400":
+          $ref: "#/components/responses/JsonInvalido"
+        "401":
+          $ref: "#/components/responses/SinSesion"
+        "403":
+          $ref: "#/components/responses/Prohibido"
+        "404":
+          $ref: "#/components/responses/NoExiste"
+        "409":
+          $ref: "#/components/responses/Conflicto"
+        "422":
+          $ref: "#/components/responses/DatosInvalidos"
+    get:
+      operationId: verPagoPlan
+      summary: Muestra el último pago del plan (datos null si no tiene)
+      responses:
+        "200":
+          description: El último pago, o null
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PagoSobre"
+        "400":
+          $ref: "#/components/responses/IdInvalido"
+        "401":
+          $ref: "#/components/responses/SinSesion"
+        "403":
+          $ref: "#/components/responses/Prohibido"
+        "404":
+          $ref: "#/components/responses/NoExiste"
+
+  /detalles:
+    post:
+      operationId: crearDetalle
+      summary: Agrega la alimentación a un plan (solo veterinario)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DetallePeticion"
+            example:
+              id_plan_nutricional: 1
+              tipo_alimento: Croquetas light
+              cantidad: 150 g
+              frecuencia: 2 veces al día
+              suplementos: Omega 3
+      responses:
+        "201":
+          description: Detalle agregado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DetalleSobre"
+        "400":
+          $ref: "#/components/responses/JsonInvalido"
+        "401":
+          $ref: "#/components/responses/SinSesion"
+        "403":
+          $ref: "#/components/responses/Prohibido"
+        "404":
+          $ref: "#/components/responses/NoExiste"
+        "422":
+          $ref: "#/components/responses/DatosInvalidos"
+
+  /citas:
+    get:
+      operationId: listarCitas
+      summary: Lista las citas (las suyas; todas si es veterinario)
+      responses:
+        "200":
+          description: Lista de citas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CitasSobre"
+        "401":
+          $ref: "#/components/responses/SinSesion"
+    post:
+      operationId: crearCita
+      summary: Agenda una cita para una mascota propia
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CitaPeticion"
+            example:
+              id_mascota: 1
+              fecha: "2027-01-15"
+              motivo: Control de peso
+      responses:
+        "201":
+          description: Cita agendada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CitaSobre"
+        "400":
+          $ref: "#/components/responses/JsonInvalido"
+        "401":
+          $ref: "#/components/responses/SinSesion"
+        "403":
+          $ref: "#/components/responses/Prohibido"
+        "404":
+          $ref: "#/components/responses/NoExiste"
+        "422":
+          $ref: "#/components/responses/DatosInvalidos"
+
+  /veterinario:
+    get:
+      operationId: entradaVeterinario
+      summary: Comprueba que la sesión es de veterinario
+      responses:
+        "200":
+          description: Acceso autorizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Exito"
+        "401":
+          $ref: "#/components/responses/SinSesion"
+        "403":
+          $ref: "#/components/responses/Prohibido"
 
 components:
   securitySchemes:
@@ -18,13 +458,180 @@ components:
       scheme: bearer
       bearerFormat: JWT
 
+  parameters:
+    IdPlan:
+      name: id
+      in: path
+      required: true
+      description: Número del plan
+      schema:
+        type: integer
+        minimum: 1
+
+  responses:
+    JsonInvalido:
+      description: El cuerpo no es JSON válido
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Fallo"
+    IdInvalido:
+      description: El número del registro no es válido
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Fallo"
+    SinSesion:
+      description: Falta el token, no es válido o las credenciales no coinciden
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Fallo"
+    Prohibido:
+      description: El rol no puede hacer esto o el registro es de otra persona
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Fallo"
+    NoExiste:
+      description: El registro no existe
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Fallo"
+    Conflicto:
+      description: Ya existe (cuenta repetida o pago en curso)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Fallo"
+    DatosInvalidos:
+      description: Faltan datos, no tienen sentido o la transición no está permitida
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Fallo"
+    Demasiadas:
+      description: Pasó el límite de intentos o de llamadas
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Fallo"
+
   schemas:
-    Mascota:
+    Exito:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+        datos:
+          type: object
+          additionalProperties: true
+
+    Fallo:
+      type: object
+      required: [ok, error]
+      properties:
+        ok:
+          type: boolean
+        error:
+          type: object
+          required: [codigo, mensaje]
+          properties:
+            codigo:
+              type: string
+            mensaje:
+              type: string
+
+    EstadoPlan:
+      type: string
+      enum: [pendiente, activo, pagado, finalizado, cancelado]
+
+    RegistroPeticion:
+      type: object
+      required: [nombre, correo, clave]
+      properties:
+        nombre:
+          type: string
+          minLength: 3
+          maxLength: 60
+        correo:
+          type: string
+          format: email
+        clave:
+          type: string
+          minLength: 8
+          maxLength: 72
+        origen:
+          type: string
+          description: Código de la publicación (?ref=); si no, «directo»
+        llegada_en:
+          type: string
+          format: date-time
+        acepta_contacto:
+          type: boolean
+
+    LoginPeticion:
+      type: object
+      required: [usuario, clave]
+      properties:
+        usuario:
+          type: string
+          description: Nombre o correo
+        clave:
+          type: string
+
+    Usuario:
       type: object
       properties:
         id:
           type: integer
-        id_usuario:
+        nombre:
+          type: string
+        correo:
+          type: string
+        rol:
+          type: string
+          enum: [cliente, veterinario]
+        origen:
+          type: string
+
+    SesionSobre:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        datos:
+          type: object
+          properties:
+            token:
+              type: string
+            usuario:
+              $ref: "#/components/schemas/Usuario"
+
+    MascotaPeticion:
+      type: object
+      required: [nombre, especie]
+      properties:
+        nombre:
+          type: string
+          minLength: 2
+          maxLength: 40
+        especie:
+          type: string
+          enum: [perro, gato, conejo, ave, otro]
+        raza:
+          type: string
+        peso:
+          type: string
+        estado_salud:
+          type: string
+
+    Mascota:
+      type: object
+      properties:
+        id:
           type: integer
         nombre:
           type: string
@@ -36,25 +643,44 @@ components:
           type: string
         estado_salud:
           type: string
+        dueno:
+          type: string
 
-    PlanNutricionalPeticion:
+    MascotaSobre:
       type: object
-      required:
-        - id_mascota
-        - descripcion
-        - fecha_inicio
-        - fecha_fin
+      properties:
+        ok:
+          type: boolean
+        datos:
+          $ref: "#/components/schemas/Mascota"
+
+    MascotasSobre:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        datos:
+          type: array
+          items:
+            $ref: "#/components/schemas/Mascota"
+
+    PlanPeticion:
+      type: object
+      required: [id_mascota, descripcion]
       properties:
         id_mascota:
           type: integer
+          minimum: 1
         descripcion:
           type: string
         fecha_inicio:
           type: string
+          format: date
         fecha_fin:
           type: string
+          format: date
 
-    PlanNutricional:
+    Plan:
       type: object
       properties:
         id:
@@ -62,33 +688,88 @@ components:
         id_mascota:
           type: integer
         estado:
-          type: string
-          enum:
-            - pendiente
-            - activo
-            - finalizado
-            - cancelado
+          $ref: "#/components/schemas/EstadoPlan"
         descripcion:
           type: string
         fecha_inicio:
           type: string
         fecha_fin:
           type: string
+        dueno:
+          type: string
+
+    PlanSobre:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        datos:
+          $ref: "#/components/schemas/Plan"
+
+    PlanesSobre:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        datos:
+          type: array
+          items:
+            $ref: "#/components/schemas/Plan"
 
     CambioEstado:
       type: object
-      required:
-        - estado
+      required: [estado]
       properties:
         estado:
-          type: string
-          enum:
-            - pendiente
-            - activo
-            - finalizado
-            - cancelado
+          $ref: "#/components/schemas/EstadoPlan"
 
-    DetalleNutricional:
+    SugerirPeticion:
+      type: object
+      required: [texto]
+      properties:
+        texto:
+          type: string
+          maxLength: 400
+
+    SugerenciaSobre:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        datos:
+          type: object
+          properties:
+            descripcion:
+              type: string
+            tipo_alimento:
+              type: string
+            cantidad:
+              type: string
+            frecuencia:
+              type: string
+            fecha_inicio:
+              type: string
+              format: date
+            aviso:
+              type: string
+
+    DetallePeticion:
+      type: object
+      required: [id_plan_nutricional, tipo_alimento, cantidad, frecuencia]
+      properties:
+        id_plan_nutricional:
+          type: integer
+          minimum: 1
+        tipo_alimento:
+          type: string
+        cantidad:
+          type: string
+        frecuencia:
+          type: string
+        suplementos:
+          type: string
+
+    Detalle:
       type: object
       properties:
         id:
@@ -104,12 +785,41 @@ components:
         suplementos:
           type: string
 
+    DetalleSobre:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        datos:
+          $ref: "#/components/schemas/Detalle"
+
+    DetallesSobre:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        datos:
+          type: array
+          items:
+            $ref: "#/components/schemas/Detalle"
+
+    CitaPeticion:
+      type: object
+      required: [id_mascota, fecha, motivo]
+      properties:
+        id_mascota:
+          type: integer
+          minimum: 1
+        fecha:
+          type: string
+          format: date
+        motivo:
+          type: string
+
     Cita:
       type: object
       properties:
         id:
-          type: integer
-        id_usuario:
           type: integer
         id_mascota:
           type: integer
@@ -117,150 +827,61 @@ components:
           type: string
         motivo:
           type: string
+        dueno:
+          type: string
 
-paths:
-  /mascotas:
-    get:
-      summary: Listar mascotas
-      operationId: listarMascotas
-      security:
-        - bearerAuth: []
-      responses:
-        "200":
-          description: Lista de mascotas
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/Mascota"
-        "401":
-          description: No autorizado
+    CitaSobre:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        datos:
+          $ref: "#/components/schemas/Cita"
 
-    post:
-      summary: Crear mascota
-      operationId: crearMascota
-      security:
-        - bearerAuth: []
-      responses:
-        "201":
-          description: Mascota creada
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Mascota"
-        "401":
-          description: No autorizado
+    CitasSobre:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        datos:
+          type: array
+          items:
+            $ref: "#/components/schemas/Cita"
 
-  /planes:
-    post:
-      summary: Crear plan nutricional
-      operationId: crearPlan
-      security:
-        - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/PlanNutricionalPeticion"
-      responses:
-        "201":
-          description: Plan creado
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PlanNutricional"
-        "400":
-          description: Cuerpo JSON no válido
-        "401":
-          description: No autorizado
+    PagoPeticion:
+      type: object
+      required: [tarjeta]
+      properties:
+        tarjeta:
+          type: string
+          description: 16 dígitos; solo las dos tarjetas de prueba
+        cupon:
+          type: string
 
-  /planes/{id}:
-    get:
-      summary: Ver plan nutricional
-      operationId: verPlan
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
-      security:
-        - bearerAuth: []
-      responses:
-        "200":
-          description: Plan nutricional
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PlanNutricional"
-        "401":
-          description: No autorizado
-        "404":
-          description: Plan no encontrado
+    Pago:
+      type: object
+      nullable: true
+      properties:
+        plan_id:
+          type: integer
+        estado:
+          type: string
+          enum: [pendiente, aprobado, rechazado]
+        monto:
+          type: integer
+          description: Centavos, antes del cupón
+        cupon:
+          type: string
+        monto_cobrado:
+          type: integer
+          description: Centavos, lo que cobró pagos
+        motivo:
+          type: string
 
-    patch:
-      summary: Cambiar estado de plan nutricional
-      operationId: cambiarEstadoPlan
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
-      security:
-        - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CambioEstado"
-      responses:
-        "200":
-          description: Estado actualizado
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PlanNutricional"
-        "401":
-          description: No autorizado
-        "403":
-          description: Rol no autorizado
-        "404":
-          description: Plan no encontrado
-        "422":
-          description: Estado o transición no permitida
-
-  /detalles:
-    post:
-      summary: Crear detalle nutricional
-      operationId: crearDetalle
-      security:
-        - bearerAuth: []
-      responses:
-        "201":
-          description: Detalle creado
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/DetalleNutricional"
-        "401":
-          description: No autorizado
-
-  /citas:
-    post:
-      summary: Crear cita veterinaria
-      operationId: crearCita
-      security:
-        - bearerAuth: []
-      responses:
-        "201":
-          description: Cita creada
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Cita"
-        "401":
-          description: No autorizado
+    PagoSobre:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        datos:
+          $ref: "#/components/schemas/Pago"
