@@ -322,7 +322,7 @@ async function mascotas() {
           <option value="perro">Perro</option><option value="gato">Gato</option><option value="conejo">Conejo</option>
           <option value="ave">Ave</option><option value="otro">Otro</option></select></label>
         <label>Raza <input name="raza" placeholder="Mestizo"></label>
-        <label>Peso <input name="peso" placeholder="12 kg"></label>
+        <label>Peso (kg) <input name="peso" inputmode="decimal" placeholder="12,5" maxlength="20"></label>
         <label class="ancho">Estado de salud <input name="estado_salud" placeholder="Sano, con sobrepeso, alergia al pollo…"></label>
         <button type="submit">Guardar mascota</button>
         <p class="resultado"></p>
@@ -339,6 +339,10 @@ async function mascotas() {
   await pintar();
   const f = document.getElementById("f");
   if (f) formulario(f, async (d) => {
+    // El peso se pide en kg: si solo escribió el número (con coma o punto),
+    // se guarda con su unidad, como «12,5 kg».
+    d.peso = d.peso.trim();
+    if (/^\d+(?:[.,]\d+)?$/.test(d.peso)) d.peso += " kg";
     await api("POST", "/mascotas", d);
     f.reset();
     avisar("Mascota guardada.", "exito");
