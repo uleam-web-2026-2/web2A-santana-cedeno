@@ -37,10 +37,10 @@ y abra http://localhost:5173. La dirección de la API está en `config.js`.
 ## Cómo se publica en Render
 
 Static Site · *Root Directory*: `cliente` · *Build Command*: vacío ·
-*Publish Directory*: `.`. Antes de publicar, cambien en `config.js` la
-dirección de la API (`API_PUBLICADA`), en `index.html` y `privacidad.html`
-el token de Cloudflare Web Analytics (`CAMBIAR_TOKEN_CLOUDFLARE`) y, si su
-sitio tiene otro nombre, la dirección de `og:image`.
+*Publish Directory*: `.`. Ya está publicado en https://nutricion-mascotas.onrender.com. `config.js` apunta a
+la API publicada (`API_PUBLICADA`) y `index.html` y `privacidad.html` llevan el
+token de Cloudflare Web Analytics del sitio. Si el sitio cambia de nombre, hay
+que cambiar esas direcciones y la de `og:image`.
 
 ## Archivos
 
