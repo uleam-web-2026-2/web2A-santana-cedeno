@@ -14,6 +14,6 @@ pagos en :8091, cliente en :5173 y PostgreSQL local), con las cuentas de la hoja
 | `05_graphql.png` | La pantalla de Reportes de Luis: planes por estado, ventas y llegada desde la red social |
 | `05_graphql_consulta.txt` | La consulta GraphQL que llena esa pantalla y su respuesta |
 | `06_ia_proveedor_fallando.png` | La IA con el proveedor fallando: el mensaje y el formulario a mano siguen disponibles |
-| `06_ia.png` | (Falta) La sugerencia de la IA: se toma con la clave de Gemini o Groq puesta |
+| `06_ia.png` | La sugerencia de la IA (Gemini) llena la descripción y la fecha del plan. Tomada en el sitio publicado, https://nutricion-mascotas.onrender.com |
 | `07_mcp.png` | Luis cambia el plan 11 a «Finalizado» por MCP y el aviso llega a la ventana de Ana |
 | `07_mcp_peticion.txt` | La llamada a la herramienta `cambiar_estado` en `/mcp` y su respuesta |
