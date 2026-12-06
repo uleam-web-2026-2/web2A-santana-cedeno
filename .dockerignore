@@ -7,3 +7,8 @@
 # La historia de Git y los binarios compilados en su máquina.
 .git
 *.exe
+# Lo que no es de la API: el microservicio (tiene su imagen), el cliente
+# web y los documentos.
+pagos/
+cliente/
+docs/

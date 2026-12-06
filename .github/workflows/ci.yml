@@ -6,21 +6,54 @@ on:
   pull_request:
 
 jobs:
-  pruebas:
+  # La API: formato, vet, pruebas y vulnerabilidades conocidas.
+  api:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-go@v5
         with:
-          go-version: stable
+          go-version-file: go.mod
+      - name: Formato
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - run: go vet ./... && go vet -tags migrar .
+      - run: go test ./...
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
-      - name: Verificación y pruebas
-        run: |
-          if [ -f go.mod ]; then
-            gofmt -l .
-            go vet ./...
-            go test ./...
-          else
-            echo "Aún no hay go.mod — el pipeline queda en espera (se activa como requisito en la semana 4)."
-          fi
+  # Hito 3: pagos es otro módulo (su propio go.mod): «go test ./...» de la
+  # raíz no entra en pagos/. Sus pruebas corren aparte, con un PostgreSQL
+  # para la prueba de la PRIMARY KEY.
+  pagos:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-retries 15
+    defaults:
+      run:
+        working-directory: pagos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: pagos/go.mod
+      - run: go vet ./...
+      - run: go test ./... -v
+        env:
+          PRUEBA_PAGOS_URL: postgres://postgres:postgres@localhost:5432/postgres
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  # Ningún secreto en la historia del repositorio.
+  secretos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: gitleaks
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:latest dir /repo --redact --verbose

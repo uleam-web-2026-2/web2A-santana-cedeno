@@ -1,0 +1,46 @@
+# Render Blueprint (opcional): crea los tres servicios desde el repositorio.
+# Las claves no van aquí: Render las pide al crear (sync: false).
+services:
+  - type: web
+    name: nutricion-mascotas-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /salud
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: TOKEN_SECRETO
+        generateValue: true
+      - key: ORIGEN_CLIENTE
+        value: https://nutricion-mascotas.onrender.com
+      - key: PROXIES_DE_CONFIANZA
+        value: "1"
+      - key: PROVEEDOR_IA
+        value: gemini
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: LIMITE_IA_POR_HORA
+        value: "10"
+
+  - type: web
+    name: nutricion-mascotas-pagos
+    runtime: docker
+    plan: free
+    rootDir: pagos
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /salud
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: COLA_URL
+        sync: false
+
+  - type: web
+    name: nutricion-mascotas
+    runtime: static
+    rootDir: cliente
+    staticPublishPath: .
+    buildCommand: ""

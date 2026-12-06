@@ -1,38 +1,15 @@
 #!/usr/bin/env bash
+# Lo corre la imagen de PostgreSQL UNA vez, con el volumen vacío.
+# Crea el usuario de mínimo privilegio de la API. Las tablas y los
+# permisos los crea «migrar» (go run -tags migrar .).
 set -e
 
 psql -v ON_ERROR_STOP=1 \
   --username "$POSTGRES_USER" \
-  --dbname "$POSTGRES_DB" <<-EOSQL
+  --dbname "$POSTGRES_DB" \
+  -v clave="$API_DB_PASSWORD" <<'EOSQL'
 
-CREATE TABLE IF NOT EXISTS plan_nutricionals (
-    id BIGSERIAL PRIMARY KEY,
-    id_mascota BIGINT NOT NULL,
-    estado TEXT NOT NULL,
-    descripcion TEXT NOT NULL,
-    fecha_inicio TEXT NOT NULL,
-    fecha_fin TEXT NOT NULL,
-    dueno TEXT NOT NULL DEFAULT ''
-);
-
-CREATE ROLE nutricion_api
-    WITH LOGIN
-    PASSWORD '${API_DB_PASSWORD}';
-
-GRANT CONNECT
-    ON DATABASE nutricion_mascotas
-    TO nutricion_api;
-
-GRANT USAGE
-    ON SCHEMA public
-    TO nutricion_api;
-
-GRANT SELECT, INSERT, UPDATE
-    ON TABLE plan_nutricionals
-    TO nutricion_api;
-
-GRANT USAGE, SELECT
-    ON SEQUENCE plan_nutricionals_id_seq
-    TO nutricion_api;
+CREATE ROLE nutricion_api WITH LOGIN PASSWORD :'clave';
+GRANT CONNECT ON DATABASE nutricion_mascotas TO nutricion_api;
 
 EOSQL

@@ -1,3 +1,6 @@
+# Todo el sistema en la máquina: docker compose up --build
+# Las claves salen de .env (copien .env.example). Para la demostración del
+# pago con pagos caído: docker compose stop pagos / docker compose start pagos.
 services:
   db:
     image: postgres:17
@@ -8,6 +11,7 @@ services:
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
       POSTGRES_DB: nutricion_mascotas
       API_DB_PASSWORD: "${API_DB_PASSWORD}"
+      CLAVE_COLA: "${CLAVE_COLA}"
     volumes:
       - nutricion_datos:/var/lib/postgresql/data
       - ./db-init:/docker-entrypoint-initdb.d:ro
@@ -17,6 +21,21 @@ services:
       timeout: 5s
       retries: 10
 
+  # Crea las tablas, la cola, los permisos y las cuentas iniciales, y termina.
+  migrar:
+    image: golang:1.27
+    working_dir: /src
+    command: ["go", "run", "-tags", "migrar", "."]
+    volumes:
+      - .:/src:ro
+    environment:
+      DATABASE_ADMIN_URL: "host=db user=postgres password=${POSTGRES_PASSWORD} dbname=nutricion_mascotas port=5432 sslmode=disable"
+      CLAVE_COLA: "${CLAVE_COLA}"
+      GOFLAGS: "-buildvcs=false"
+    depends_on:
+      db:
+        condition: service_healthy
+
   api:
     build: .
     ports:
@@ -24,9 +43,28 @@ services:
     environment:
       DATABASE_URL: "host=db user=nutricion_api password=${API_DB_PASSWORD} dbname=nutricion_mascotas port=5432 sslmode=disable"
       TOKEN_SECRETO: "${TOKEN_SECRETO}"
+      ORIGEN_CLIENTE: "${ORIGEN_CLIENTE:-http://localhost:5173}"
+      PROVEEDOR_IA: "${PROVEEDOR_IA:-gemini}"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      GROQ_API_KEY: "${GROQ_API_KEY:-}"
+      LIMITE_IA_POR_HORA: "${LIMITE_IA_POR_HORA:-10}"
     depends_on:
-      db:
-        condition: service_healthy
+      migrar:
+        condition: service_completed_successfully
+
+  # Hito 3: el microservicio de pagos. Su base es «pagos»; a la cola entra
+  # con pagos_cola, que solo puede tocar cola.mensajes.
+  pagos:
+    build: ./pagos
+    depends_on:
+      migrar:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: "postgres://postgres:${POSTGRES_PASSWORD}@db:5432/pagos"
+      COLA_URL: "postgres://pagos_cola:${CLAVE_COLA}@db:5432/nutricion_mascotas"
+      PORT: "8091"
+    ports:
+      - "8091:8091"
 
 volumes:
   nutricion_datos:
