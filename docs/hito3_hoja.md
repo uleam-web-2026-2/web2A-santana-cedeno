@@ -153,18 +153,20 @@ Consulta 3 (embudo de la red social):
 
 ## 8. El embudo
 
-- Fecha de la publicación: (AAAA-MM-DD, la de la captura en `docs/hito3/red_social/`)
-- Red social y enlace: (enlace a la publicación) · el enlace lleva a https://nutricion-mascotas.onrender.com/?ref=instagram
+- Fecha de la publicación: 2026-12-06 (captura `docs/hito3/red_social/publicacion.jpg`)
+- Red social y enlace: una historia de Instagram con el sticker de enlace (las historias duran 24 h, por eso la evidencia es la captura) · el enlace lleva a https://nutricion-mascotas.onrender.com/?ref=instagram
 - Analítica: Cloudflare Web Analytics (en `cliente/index.html` y `cliente/privacidad.html`).
 - Consulta del embudo: la pantalla `#/reportes` (GraphQL `embudo`) o `SELECT origen, count(*) AS llegaron, count(registro_en) AS registrados, count(operacion_en) AS con_cupon FROM eventos GROUP BY origen;`
 
-| Paso | Nuestra tabla (`eventos`) | Analítica (Cloudflare) | Red social |
-| --- | --- | --- | --- |
-| Llegaron por el enlace | | (visitas desde la red social) | (clics en el enlace) |
-| Se registraron | | — | — |
-| Pagaron con el cupón | | — | — |
+Números del 2026-12-06 a las 16:37:
 
-Capturas: `docs/hito3/red_social/`.
+| Paso | Nuestra tabla (`eventos`) | Analítica (Cloudflare) | Red social (Instagram) |
+| --- | --- | --- | --- |
+| Llegaron por el enlace | 6 | 24 visitas al sitio (102 páginas vistas) | Sin dato: la historia salió de una cuenta personal, que no muestra estadísticas |
+| Se registraron | 6 | — | — |
+| Pagaron con el cupón | 1 | — | — |
+
+Nuestra tabla guarda a cada persona al registrarse, con el `?ref=` de su llegada, por eso «llegaron» y «se registraron» coinciden; las visitas que no se registraron solo las cuenta Cloudflare (24 visitas frente a 6 registros). Capturas: `docs/hito3/red_social/`.
 
 ## 9. El cambio anunciado
 
@@ -176,4 +178,4 @@ Pull request: (enlace, se completa el lunes 7).
 
 ## 10. Recuadro de cumplimiento
 
-☐ Todo publicado con HTTPS · ☑ Contrato sin «(plan)» · ☑ Cliente completo de los dos roles · ☐ Cinco pruebas con sus cambios · ☐ Embudo medido con analítica de un tercero · ☑ Pagos aparte, con su cola · ☑ Pendiente con pagos caído y cobro una sola vez · ☑ WebSocket con sesión · ☑ Reportes por GraphQL con límite · ☑ 401, 403, CORS y 429 · ☑ IA desde el servidor, con dos proveedores · ☑ Servidor MCP con los permisos del usuario · ☐ Pull request del cambio con su predicción · ☐ Integración continua en verde
+☑ Todo publicado con HTTPS · ☑ Contrato sin «(plan)» · ☑ Cliente completo de los dos roles · ☐ Cinco pruebas con sus cambios · ☑ Embudo medido con analítica de un tercero · ☑ Pagos aparte, con su cola · ☑ Pendiente con pagos caído y cobro una sola vez · ☑ WebSocket con sesión · ☑ Reportes por GraphQL con límite · ☑ 401, 403, CORS y 429 · ☑ IA desde el servidor, con dos proveedores · ☑ Servidor MCP con los permisos del usuario · ☐ Pull request del cambio con su predicción · ☑ Integración continua en verde
