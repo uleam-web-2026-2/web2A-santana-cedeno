@@ -1,4 +1,4 @@
-package nutricion
+package almacen
 
 import (
 	"context"
@@ -6,8 +6,11 @@ import (
 	"errors"
 
 	"mesa-ayuda/internal/almacen/filas"
+	"mesa-ayuda/internal/nutricion"
 )
 
+// RepositorioPlanesSqlc usa sqlc para buscar y guardar un plan, y GORM
+// (el que lleva dentro) para lo demás.
 type RepositorioPlanesSqlc struct {
 	*RepositorioGORM
 	Conexion *sql.DB
@@ -16,7 +19,7 @@ type RepositorioPlanesSqlc struct {
 
 // Comprobación en tiempo de compilación:
 // RepositorioPlanesSqlc debe cumplir RepositorioPlanes.
-var _ RepositorioPlanes = (*RepositorioPlanesSqlc)(nil)
+var _ nutricion.RepositorioPlanes = (*RepositorioPlanesSqlc)(nil)
 
 func NuevoRepositorioPlanesSqlc(
 	g *RepositorioGORM,
@@ -30,21 +33,21 @@ func NuevoRepositorioPlanesSqlc(
 }
 
 // Obtener usa sqlc para buscar un plan por su ID.
-func (r *RepositorioPlanesSqlc) Obtener(id uint) (PlanNutricional, error) {
+func (r *RepositorioPlanesSqlc) Obtener(id uint) (nutricion.PlanNutricional, error) {
 	fila, err := r.q.BuscarPlan(
 		context.Background(),
 		int64(id),
 	)
 
 	if errors.Is(err, sql.ErrNoRows) {
-		return PlanNutricional{}, ErrPlanNoEncontrado
+		return nutricion.PlanNutricional{}, nutricion.ErrPlanNoEncontrado
 	}
 
 	if err != nil {
-		return PlanNutricional{}, err
+		return nutricion.PlanNutricional{}, err
 	}
 
-	return PlanNutricional{
+	return nutricion.PlanNutricional{
 		ID:          uint(fila.ID),
 		IdMascota:   uint(fila.IDMascota),
 		Estado:      fila.Estado,
@@ -56,7 +59,7 @@ func (r *RepositorioPlanesSqlc) Obtener(id uint) (PlanNutricional, error) {
 }
 
 // Guardar usa sqlc para actualizar el plan.
-func (r *RepositorioPlanesSqlc) Guardar(plan PlanNutricional) error {
+func (r *RepositorioPlanesSqlc) Guardar(plan nutricion.PlanNutricional) error {
 	filasAfectadas, err := r.q.GuardarPlan(
 		context.Background(),
 		filas.GuardarPlanParams{
@@ -71,7 +74,7 @@ func (r *RepositorioPlanesSqlc) Guardar(plan PlanNutricional) error {
 	)
 
 	if err == nil && filasAfectadas == 0 {
-		return ErrPlanNoEncontrado
+		return nutricion.ErrPlanNoEncontrado
 	}
 
 	return err

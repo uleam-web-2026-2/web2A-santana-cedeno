@@ -1,20 +1,20 @@
 package nutricion
 
-type Usuario struct {
-	ID     uint   `json:"id" gorm:"primaryKey"`
-	Nombre string `json:"nombre"`
-	Rol    string `json:"rol"`
-	Correo string `json:"correo"`
-}
+import "time"
+
+// Las entidades del negocio. No importan GORM: las etiquetas gorm solo las
+// lee internal/almacen. Lo que sale por HTTP son los DTO de transporte.
 
 type Mascota struct {
-	ID          uint   `json:"id" gorm:"primaryKey"`
-	IdUsuario   uint   `json:"id_usuario"`
-	Nombre      string `json:"nombre"`
-	Especie     string `json:"especie"`
-	Raza        string `json:"raza"`
-	Peso        string `json:"peso"`
-	EstadoSalud string `json:"estado_salud"`
+	ID          uint `gorm:"primaryKey"`
+	Nombre      string
+	Especie     string
+	Raza        string
+	Peso        string
+	EstadoSalud string
+	// Dueno es el nombre de quien la registró: sale del token.
+	Dueno    string    `gorm:"not null;default:'';index"`
+	CreadaEn time.Time `gorm:"autoCreateTime"`
 }
 
 type PlanNutricional struct {
@@ -30,18 +30,19 @@ type PlanNutricional struct {
 }
 
 type DetalleNutricional struct {
-	ID                uint   `json:"id" gorm:"primaryKey"`
-	IdPlanNutricional uint   `json:"id_plan_nutricional"`
-	TipoAlimento      string `json:"tipo_alimento"`
-	Cantidad          string `json:"cantidad"`
-	Frecuencia        string `json:"frecuencia"`
-	Suplementos       string `json:"suplementos"`
+	ID                uint `gorm:"primaryKey"`
+	IdPlanNutricional uint `gorm:"index"`
+	TipoAlimento      string
+	Cantidad          string
+	Frecuencia        string
+	Suplementos       string
 }
 
 type Cita struct {
-	ID        uint   `json:"id" gorm:"primaryKey"`
-	IdUsuario uint   `json:"id_usuario"`
-	IdMascota uint   `json:"id_mascota"`
-	Fecha     string `json:"fecha"`
-	Motivo    string `json:"motivo"`
+	ID        uint `gorm:"primaryKey"`
+	IdMascota uint
+	Fecha     string
+	Motivo    string
+	// Dueno: quien pidió la cita (del token).
+	Dueno string `gorm:"not null;default:'';index"`
 }

@@ -3,9 +3,11 @@
 package main
 
 import (
-	"log"
+	"context"
+	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -14,7 +16,11 @@ import (
 	"github.com/go-chi/httprate"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
+	"mesa-ayuda/internal/almacen"
+	"mesa-ayuda/internal/cola"
+	"mesa-ayuda/internal/cuentas"
 	"mesa-ayuda/internal/middleware"
 	"mesa-ayuda/internal/nutricion"
 	"mesa-ayuda/internal/respuesta"
@@ -23,185 +29,140 @@ import (
 	"mesa-ayuda/internal/transporte"
 )
 
-// origenFront es el único front que puede leer las respuestas (CORS) y
-// abrir el WebSocket. Se escribe una vez, igual que en la barra del navegador.
-const origenFront = "http://localhost:5173"
-
 func main() {
+	// Registro estructurado: una línea JSON por evento, a la salida estándar
+	// (Render la muestra en «Logs»). Nunca se registran claves ni tokens.
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+
+	// ---------------------------------------------------------
+	// Configuración: todo sale de variables de entorno
+	// ---------------------------------------------------------
+	secreto := requerida("TOKEN_SECRETO")
+	databaseURL := requerida("DATABASE_URL")
+	// ORIGEN_CLIENTE: la dirección del cliente web (CORS y WebSocket),
+	// tal como aparece en la barra del navegador, sin «/» al final.
+	origenCliente := conDefecto("ORIGEN_CLIENTE", "http://localhost:5173")
+	puerto := conDefecto("PORT", "8080") // Render pone PORT
+
 	r := chi.NewRouter()
 
 	// CORS arriba de todo.
 	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins: []string{
-			origenFront,
-		},
-		AllowedMethods: []string{
-			"GET",
-			"POST",
-			"PUT",
-			"PATCH",
-			"DELETE",
-			"OPTIONS",
-		},
-		AllowedHeaders: []string{
-			"Authorization",
-			"Content-Type",
-		},
-		MaxAge: 300,
+		AllowedOrigins: []string{origenCliente},
+		AllowedMethods: []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowedHeaders: []string{"Authorization", "Content-Type", "Mcp-Session-Id", "Mcp-Protocol-Version"},
+		MaxAge:         300,
 	}))
 
-	// Obtiene la IP desde la conexión TCP.
-	// Esta IP se utiliza para limitar los intentos de login.
-	r.Use(chimiddleware.ClientIPFromRemoteAddr)
+	// La IP del cliente, para limitar los intentos de login y de registro.
+	// En la máquina, la de la conexión TCP. En Render hay un proxy delante:
+	// PROXIES_DE_CONFIANZA=1 toma la IP que el proxy anotó en X-Forwarded-For.
+	if n, _ := strconv.Atoi(os.Getenv("PROXIES_DE_CONFIANZA")); n > 0 {
+		r.Use(chimiddleware.ClientIPFromXFFTrustedProxies(n))
+	} else {
+		r.Use(chimiddleware.ClientIPFromRemoteAddr)
+	}
 
 	r.Use(middleware.Registro)
 	r.Use(middleware.Recuperacion)
 
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
-		respuesta.Error(
-			w,
-			http.StatusNotFound,
-			"ruta_inexistente",
-			"la ruta no existe",
-		)
+		respuesta.Error(w, http.StatusNotFound, "ruta_inexistente", "la ruta no existe")
+	})
+	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+		respuesta.Error(w, http.StatusMethodNotAllowed, "metodo_no_permitido", "el método no está permitido en esta ruta")
 	})
 
-	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
-		respuesta.Error(
-			w,
-			http.StatusMethodNotAllowed,
-			"metodo_no_permitido",
-			"el método no está permitido en esta ruta",
-		)
+	// Para saber si la API está viva (Render y el programa del hito).
+	r.Get("/salud", func(w http.ResponseWriter, _ *http.Request) {
+		respuesta.Exito(w, http.StatusOK, map[string]string{"estado": "ok"})
 	})
 
 	// ---------------------------------------------------------
-	// Tickets: repositorio en memoria
+	// Tickets: repositorio en memoria (talleres anteriores)
 	// ---------------------------------------------------------
 	repoTickets := tickets.NuevoRepositorioMemoria()
 	servicioTickets := tickets.NuevoServicio(repoTickets)
-
 	r.Get("/tickets", servicioTickets.Listar)
 	r.Post("/tickets", servicioTickets.Crear)
 	r.Get("/tickets/{id}", servicioTickets.Obtener)
 	r.Put("/tickets/{id}/estado", servicioTickets.ActualizarEstado)
 
 	// ---------------------------------------------------------
-	// Variables de entorno y autenticación
+	// Conexión de la API a PostgreSQL (usuario de mínimo privilegio).
+	// La API no migra: las tablas las crea migrar.go con el administrador.
 	// ---------------------------------------------------------
-	secreto := os.Getenv("TOKEN_SECRETO")
-	if secreto == "" {
-		log.Fatal("falta la variable de entorno TOKEN_SECRETO")
+	db, err := gorm.Open(postgres.Open(databaseURL), &gorm.Config{
+		TranslateError: true, // ErrDuplicatedKey al repetir nombre o correo
+		Logger:         logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		fallar("no se pudo conectar con PostgreSQL", "error", err.Error())
+	}
+	conexion, err := db.DB()
+	if err != nil {
+		fallar("no se pudo obtener la conexión SQL", "error", err.Error())
 	}
 
 	tokens := sesion.NuevosTokens(secreto)
 
-	manejadorSesion := &sesion.Manejador{
-		DB:     nil,
-		Tokens: tokens,
-	}
-
-	// Pública, pero limitada a 5 intentos por minuto por IP.
-	r.With(
-		httprate.LimitBy(5, time.Minute, porIP),
-	).Post("/login", manejadorSesion.Login)
+	// ---------------------------------------------------------
+	// Cuentas: registro e inicio de sesión
+	// ---------------------------------------------------------
+	usuarios := &almacen.Usuarios{DB: db}
+	puertaCuentas := &transporte.Cuentas{Servicio: cuentas.NuevoServicio(usuarios), Tokens: tokens}
+	// Públicas, pero limitadas por IP: 15 intentos de login por minuto (el
+	// 16.º seguido ya es 429) y 30 registros por hora.
+	r.With(httprate.LimitBy(15, time.Minute, porIP)).Post("/login", puertaCuentas.Login)
+	r.With(httprate.LimitBy(30, time.Hour, porIP)).Post("/registro", puertaCuentas.Registrar)
 
 	// ---------------------------------------------------------
-	// Conexión normal de la API a PostgreSQL
+	// Planes: repositorio híbrido GORM + sqlc, servicio y avisos
 	// ---------------------------------------------------------
-	databaseURL := os.Getenv("DATABASE_URL")
-	if databaseURL == "" {
-		log.Fatal("falta la variable de entorno DATABASE_URL")
-	}
+	repoPlanes := almacen.NuevoRepositorioPlanesSqlc(almacen.NuevoRepositorioGORM(db), conexion)
+	servicioPlanes := nutricion.NuevoServicioPlanes(repoPlanes)
+	servicioPlanes.DetallesCon(&almacen.Detalles{DB: db})
+	servicioPlanes.CobrarCon(&almacen.Pagos{DB: db})
+	servicioPlanes.EmbudoCon(usuarios)
 
-	db, err := gorm.Open(postgres.Open(databaseURL), &gorm.Config{})
-	if err != nil {
-		log.Fatal("no se pudo conectar con PostgreSQL: ", err)
-	}
-
-	// IMPORTANTE:
-	// La API ya no ejecuta AutoMigrate.
-	// Las migraciones se realizan por separado con migrar.go y
-	// DATABASE_ADMIN_URL, utilizando el usuario administrador.
-
-	// ---------------------------------------------------------
-	// Datos iniciales de prueba
-	// ---------------------------------------------------------
-	var cantidadPlanes int64
-
-	if err := db.Model(&nutricion.PlanNutricional{}).
-		Count(&cantidadPlanes).Error; err != nil {
-		log.Fatal("no se pudieron contar los planes: ", err)
-	}
-
-	if cantidadPlanes == 0 {
-		planesIniciales := []nutricion.PlanNutricional{
-			{
-				IdMascota:   1,
-				Estado:      "finalizado",
-				Descripcion: "Plan de prueba finalizado",
-			},
-			{
-				IdMascota:   1,
-				Estado:      "pendiente",
-				Descripcion: "Plan de prueba pendiente",
-			},
-		}
-
-		if err := db.Create(&planesIniciales).Error; err != nil {
-			log.Fatal("no se pudieron crear los planes iniciales: ", err)
-		}
-	}
-
-	// ---------------------------------------------------------
-	// Repositorio híbrido: GORM + sqlc
-	// ---------------------------------------------------------
-	conexion, err := db.DB()
-	if err != nil {
-		log.Fatal("no se pudo obtener la conexión SQL: ", err)
-	}
-
-	repoGORM := nutricion.NuevoRepositorioGORM(db)
-
-	repoSqlc := nutricion.NuevoRepositorioPlanesSqlc(
-		repoGORM,
-		conexion,
-	)
-
-	servicioPlanes := nutricion.NuevoServicioPlanes(repoSqlc)
-
-	// Los avisos: el servicio avisa al dueño cuando cambia su plan y, en el
-	// reto, a los veterinarios conectados cuando se crea uno nuevo. Qué rol
-	// administra se decide aquí, no en el servicio.
-	avisos := transporte.NuevosAvisos(tokens, origenFront, sesion.RolVeterinario)
+	// Los avisos: el servicio avisa al dueño cuando cambia su plan o se
+	// resuelve su pago, y a los veterinarios cuando se crea un plan.
+	avisos := transporte.NuevosAvisos(tokens, origenCliente, sesion.RolVeterinario)
 	servicioPlanes.AvisarCon(avisos)
 
-	manejadorNutricion := &nutricion.Manejador{
-		DB:       db,
-		Tokens:   tokens,
-		Servicio: servicioPlanes,
-	}
+	servicioClinica := nutricion.NuevoServicioClinica(&almacen.Mascotas{DB: db}, &almacen.Citas{DB: db})
 
-	manejadorNutricion.Rutas(r, tokens)
+	manejador := &transporte.Manejador{Servicio: servicioPlanes, Clinica: servicioClinica}
+	manejador.Rutas(r, tokens)
+	manejador.RutasDePago(r, tokens)
 
 	// Fuera del guardia: el navegador no deja poner Authorization en un
 	// WebSocket, así que el token va en la dirección y lo revisa Conectar.
 	r.Get("/ws", avisos.Conectar)
 
 	// ---------------------------------------------------------
-	// Ruta exclusiva para veterinarios
+	// Pagos: la respuesta del microservicio llega por la cola
 	// ---------------------------------------------------------
+	go cola.Escuchar(context.Background(), conexion, nutricion.TemaCobroResuelto,
+		2*time.Second, transporte.AtenderCobros(servicioPlanes))
+
+	// Ruta exclusiva para veterinarios (Hito 2).
 	r.With(
 		sesion.Guardia(tokens),
 		sesion.RequiereRol(sesion.RolVeterinario),
 	).Get("/veterinario", func(w http.ResponseWriter, r *http.Request) {
-		respuesta.Exito(w, http.StatusOK, map[string]string{
-			"mensaje": "Acceso autorizado para veterinarios",
-		})
+		respuesta.Exito(w, http.StatusOK, map[string]string{"mensaje": "Acceso autorizado para veterinarios"})
 	})
 
-	log.Println("Servidor mesa de ayuda en :8080")
-	log.Fatal(http.ListenAndServe(":8080", r))
+	servidor := &http.Server{
+		Addr:              ":" + puerto,
+		Handler:           r,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	slog.Info("servidor iniciado", "puerto", puerto, "origen_cliente", origenCliente)
+	if err := servidor.ListenAndServe(); err != nil {
+		fallar("el servidor se detuvo", "error", err.Error())
+	}
 }
 
 // porIP obtiene la IP que ClientIPFromRemoteAddr dejó en el contexto
@@ -209,4 +170,24 @@ func main() {
 func porIP(r *http.Request) (string, error) {
 	ip := chimiddleware.GetClientIP(r.Context())
 	return httprate.CanonicalizeIP(ip), nil
+}
+
+func requerida(nombre string) string {
+	v := os.Getenv(nombre)
+	if v == "" {
+		fallar("falta una variable de entorno", "variable", nombre)
+	}
+	return v
+}
+
+func conDefecto(nombre, porDefecto string) string {
+	if v := os.Getenv(nombre); v != "" {
+		return v
+	}
+	return porDefecto
+}
+
+func fallar(mensaje string, atributos ...any) {
+	slog.Error(mensaje, atributos...)
+	os.Exit(1)
 }

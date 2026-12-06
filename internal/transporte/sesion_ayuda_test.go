@@ -1,4 +1,4 @@
-package nutricion
+package transporte
 
 import (
 	"net/http"
@@ -11,11 +11,9 @@ import (
 
 const rolDePrueba = sesion.RolVeterinario
 
-var tokensDePrueba = sesion.NuevosTokens("secreto-solo-de-las-pruebas")
-
 func enrutadorCon(rol string) http.Handler {
 	r := chi.NewRouter()
-	(&Manejador{DB: nil}).Rutas(r, tokensDePrueba)
+	(&Manejador{}).Rutas(r, tokensDePrueba)
 	if rol == "" {
 		return r
 	}

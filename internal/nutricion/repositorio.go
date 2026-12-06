@@ -2,21 +2,28 @@ package nutricion
 
 import (
 	"errors"
-
-	"gorm.io/gorm"
+	"sort"
+	"sync"
 )
 
 var ErrPlanNoEncontrado = errors.New("plan nutricional no encontrado")
 
-// RepositorioPlanes define cómo se consultan y guardan los planes.
+// RepositorioPlanes define cómo se consultan y guardan los planes. El
+// negocio solo conoce esta interfaz: la base (GORM y sqlc) vive en
+// internal/almacen, y las pruebas usan RepositorioMemoria.
 type RepositorioPlanes interface {
 	Obtener(id uint) (PlanNutricional, error)
 	Crear(plan *PlanNutricional) error
 	Guardar(plan PlanNutricional) error
+	// Listar devuelve todos los planes; con estado, solo los de ese estado.
+	Listar(estado string) ([]PlanNutricional, error)
+	// ListarDe devuelve solo los planes de un dueño.
+	ListarDe(dueno, estado string) ([]PlanNutricional, error)
 }
 
 // RepositorioMemoria permite trabajar sin una base de datos.
 type RepositorioMemoria struct {
+	mu     sync.Mutex
 	Planes map[uint]PlanNutricional
 }
 
@@ -29,6 +36,8 @@ func NuevoRepositorioMemoria(planes map[uint]PlanNutricional) *RepositorioMemori
 }
 
 func (r *RepositorioMemoria) Obtener(id uint) (PlanNutricional, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	plan, existe := r.Planes[id]
 	if !existe {
 		return PlanNutricional{}, ErrPlanNoEncontrado
@@ -38,6 +47,8 @@ func (r *RepositorioMemoria) Obtener(id uint) (PlanNutricional, error) {
 }
 
 func (r *RepositorioMemoria) Crear(plan *PlanNutricional) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	var nuevoID uint = 1
 
 	for id := range r.Planes {
@@ -53,34 +64,28 @@ func (r *RepositorioMemoria) Crear(plan *PlanNutricional) error {
 }
 
 func (r *RepositorioMemoria) Guardar(plan PlanNutricional) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, existe := r.Planes[plan.ID]; !existe {
+		return ErrPlanNoEncontrado
+	}
 	r.Planes[plan.ID] = plan
 	return nil
 }
 
-// RepositorioGORM permite trabajar con una base de datos mediante GORM.
-type RepositorioGORM struct {
-	DB *gorm.DB
+func (r *RepositorioMemoria) Listar(estado string) ([]PlanNutricional, error) {
+	return r.ListarDe("", estado)
 }
 
-func NuevoRepositorioGORM(db *gorm.DB) *RepositorioGORM {
-	return &RepositorioGORM{DB: db}
-}
-
-func (r *RepositorioGORM) Obtener(id uint) (PlanNutricional, error) {
-	var plan PlanNutricional
-
-	err := r.DB.First(&plan, id).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return PlanNutricional{}, ErrPlanNoEncontrado
+func (r *RepositorioMemoria) ListarDe(dueno, estado string) ([]PlanNutricional, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	lista := []PlanNutricional{}
+	for _, p := range r.Planes {
+		if (dueno == "" || p.Dueno == dueno) && (estado == "" || p.Estado == estado) {
+			lista = append(lista, p)
+		}
 	}
-
-	return plan, err
-}
-
-func (r *RepositorioGORM) Crear(plan *PlanNutricional) error {
-	return r.DB.Create(plan).Error
-}
-
-func (r *RepositorioGORM) Guardar(plan PlanNutricional) error {
-	return r.DB.Save(&plan).Error
+	sort.Slice(lista, func(i, j int) bool { return lista[i].ID < lista[j].ID })
+	return lista, nil
 }

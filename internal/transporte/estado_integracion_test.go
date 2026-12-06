@@ -1,4 +1,4 @@
-package nutricion
+package transporte
 
 import (
 	"net/http"
@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"mesa-ayuda/internal/nutricion"
 	"mesa-ayuda/internal/sesion"
 
 	"github.com/go-chi/chi/v5"
@@ -24,8 +25,7 @@ func TestCambiarEstadoTransicionNoPermitida(t *testing.T) {
 	}
 
 	manejador := &Manejador{
-		Tokens: tokens,
-		Planes: map[uint]PlanNutricional{
+		Planes: map[uint]nutricion.PlanNutricional{
 			1: {
 				ID:     1,
 				Estado: "finalizado",
