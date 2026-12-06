@@ -1,0 +1,14 @@
+# gitleaks: las reglas de siempre, más dos excepciones revisadas a mano.
+title = "NutriMascota"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Falsos positivos revisados: no son secretos"
+# Sec-WebSocket-Key de los curl del taller 13: es el nonce de ejemplo del
+# RFC 6455 («the sample nonce» en base64), no una clave.
+regexes = ['''dGhlIHNhbXBsZSBub25jZQ==''']
+# Las peticiones de Bruno del hito 2 guardan tokens de prueba firmados con
+# el TOKEN_SECRETO local de ese momento, que no se usa en producción.
+paths = ['''docs/hito2_bruno/[^/]+\.yml$''']
