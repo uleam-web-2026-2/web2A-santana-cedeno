@@ -423,12 +423,21 @@ async function verPlan(id) {
       <form id="fp">
         <label>Número de tarjeta <input name="tarjeta" required inputmode="numeric" placeholder="4242 4242 4242 4242" autocomplete="off"></label>
         <label>Cupón (opcional) <input name="cupon" value="${esc(cupon)}"></label>
-        <p>Total: <strong>${dinero(PRECIO)}</strong>${cupon ? " antes del descuento" : ""}</p>
+        <p id="total"></p>
         <button type="submit">Pagar</button>
         <p class="resultado"></p>
       </form>
     </section>` : ""}`;
   const fp = document.getElementById("fp");
+  // El total que se va a cobrar, ya con el cupón: se actualiza al escribirlo.
+  // Pagos decide al final; aquí solo se conoce el cupón de la publicación.
+  const pintarTotal = () => {
+    const c = fp.cupon.value.trim().toUpperCase();
+    document.getElementById("total").innerHTML = c === CONFIG.cupon
+      ? `Total a pagar: <strong>${dinero(PRECIO * 0.9)}</strong> <span class="nota">(${dinero(PRECIO)} − 10 % del cupón)</span>`
+      : `Total a pagar: <strong>${dinero(PRECIO)}</strong>${c ? ` <span class="nota">(el cupón se revisa al pagar)</span>` : ""}`;
+  };
+  if (fp) { pintarTotal(); fp.cupon.addEventListener("input", pintarTotal); }
   if (fp) formulario(fp, async (d) => {
     await api("POST", `/planes/${id}/pago`, { tarjeta: d.tarjeta.replace(/\s/g, ""), cupon: d.cupon.trim() });
     if (d.cupon.trim()) localStorage.setItem("cuponUsado", "1");
