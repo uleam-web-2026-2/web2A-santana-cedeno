@@ -148,6 +148,14 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const dinero = (c) => "$" + (c / 100).toFixed(2);
 const estado = (e) => `<span class="estado estado-${esc(e)}">${esc(ESTADOS[e] || e)}</span>`;
 
+// Las mascotas se muestran por su nombre, no por su número: el dueño nunca
+// ve ese número. Si la lista no carga, queda el número como antes.
+async function nombresDeMascotas(lista) {
+  try { return new Map((await (lista ?? api("GET", "/mascotas"))).map((m) => [m.id, m.nombre])); }
+  catch { return new Map(); }
+}
+const mascota = (nombres, id) => (nombres.has(id) ? esc(nombres.get(id)) : `#${id}`);
+
 function avisar(texto, tipo = "info") {
   const el = document.getElementById("aviso");
   el.textContent = texto;
@@ -347,16 +355,17 @@ async function planes() {
         <p class="resultado"></p>
       </form>
     </section>`;
+  const susMascotas = api("GET", "/mascotas");
   const pintar = async () => {
     const el = document.getElementById("lista");
     try {
-      const lista = await api("GET", "/planes");
+      const [lista, nombres] = await Promise.all([api("GET", "/planes"), nombresDeMascotas(susMascotas)]);
       el.innerHTML = !lista.length ? vacio("planes") : `<table><thead><tr><th>#</th><th>Plan</th><th>Mascota</th><th>Estado</th><th></th></tr></thead><tbody>${lista.map((p) =>
-        `<tr><td>${p.id}</td><td>${esc(p.descripcion)}</td><td>${p.id_mascota}</td><td>${estado(p.estado)}</td><td><a href="#/plan/${p.id}">Ver${p.estado === "activo" ? " y pagar" : ""}</a></td></tr>`).join("")}</tbody></table>`;
+        `<tr><td>${p.id}</td><td>${esc(p.descripcion)}</td><td>${mascota(nombres, p.id_mascota)}</td><td>${estado(p.estado)}</td><td><a href="#/plan/${p.id}">Ver${p.estado === "activo" ? " y pagar" : ""}</a></td></tr>`).join("")}</tbody></table>`;
     } catch { el.innerHTML = fallo("planes"); }
   };
   pintar();
-  api("GET", "/mascotas").then((ms) => {
+  susMascotas.then((ms) => {
     document.getElementById("selMascota").innerHTML = ms.length
       ? ms.map((m) => `<option value="${m.id}">${esc(m.nombre)} (${esc(m.especie)})</option>`).join("")
       : `<option value="">Primero registre a su mascota</option>`;
@@ -382,10 +391,10 @@ async function verPlan(id) {
   const vet = sesion.esVeterinario;
   $vista.innerHTML = `<p><a href="${vet ? "#/consultorio" : "#/planes"}">← Volver</a></p><div id="plan">${cargando("plan")}</div>`;
   const el = document.getElementById("plan");
-  let plan, detalles, pago;
+  let plan, detalles, pago, nombres;
   try {
-    [plan, detalles, pago] = await Promise.all([
-      api("GET", `/planes/${id}`), api("GET", `/planes/${id}/detalles`), api("GET", `/planes/${id}/pago`),
+    [plan, detalles, pago, nombres] = await Promise.all([
+      api("GET", `/planes/${id}`), api("GET", `/planes/${id}/detalles`), api("GET", `/planes/${id}/pago`), nombresDeMascotas(),
     ]);
   } catch { el.innerHTML = fallo("plan"); return; }
 
@@ -400,7 +409,7 @@ async function verPlan(id) {
   el.innerHTML = `
     <h1>Plan #${plan.id} ${estado(plan.estado)}</h1>
     <p>${esc(plan.descripcion)}</p>
-    <p class="nota">Mascota #${plan.id_mascota}${plan.fecha_inicio ? ` · del ${esc(plan.fecha_inicio)}` : ""}${plan.fecha_fin ? ` al ${esc(plan.fecha_fin)}` : ""}${vet ? ` · de ${esc(plan.dueno)}` : ""}</p>
+    <p class="nota">Mascota: ${mascota(nombres, plan.id_mascota)}${plan.fecha_inicio ? ` · del ${esc(plan.fecha_inicio)}` : ""}${plan.fecha_fin ? ` al ${esc(plan.fecha_fin)}` : ""}${vet ? ` · de ${esc(plan.dueno)}` : ""}</p>
     ${plan.estado === "pendiente" && !vet ? `<p class="nota">Un veterinario revisará su plan y lo activará. Después podrá pagarlo.</p>` : ""}
     <h2>Alimentación</h2>
     ${!detalles.length ? vacio("plan") : `<table><thead><tr><th>Alimento</th><th>Cantidad</th><th>Frecuencia</th><th>Suplementos</th></tr></thead><tbody>${detalles.map((d) =>
@@ -444,18 +453,19 @@ async function citas() {
         <p class="resultado"></p>
       </form>
     </section>`}`;
+  const susMascotas = api("GET", "/mascotas");
   const pintar = async () => {
     const el = document.getElementById("lista");
     try {
-      const lista = await api("GET", "/citas");
+      const [lista, nombres] = await Promise.all([api("GET", "/citas"), nombresDeMascotas(susMascotas)]);
       el.innerHTML = !lista.length ? vacio("citas") : `<table><thead><tr><th>Fecha</th><th>Mascota</th><th>Motivo</th>${vet ? "<th>Dueño</th>" : ""}</tr></thead><tbody>${lista.map((c) =>
-        `<tr><td>${esc(c.fecha)}</td><td>${c.id_mascota}</td><td>${esc(c.motivo)}</td>${vet ? `<td>${esc(c.dueno)}</td>` : ""}</tr>`).join("")}</tbody></table>`;
+        `<tr><td>${esc(c.fecha)}</td><td>${mascota(nombres, c.id_mascota)}</td><td>${esc(c.motivo)}</td>${vet ? `<td>${esc(c.dueno)}</td>` : ""}</tr>`).join("")}</tbody></table>`;
     } catch { el.innerHTML = fallo("citas"); }
   };
   pintar();
   const f = document.getElementById("f");
-  if (!f) return;
-  api("GET", "/mascotas").then((ms) => {
+  if (!f) { susMascotas.catch(() => {}); return; }
+  susMascotas.then((ms) => {
     document.getElementById("selMascota").innerHTML = ms.map((m) => `<option value="${m.id}">${esc(m.nombre)}</option>`).join("") || `<option value="">Primero registre a su mascota</option>`;
   }).catch(() => {});
   formulario(f, async (d) => {
