@@ -19,10 +19,12 @@ import (
 	"gorm.io/gorm/logger"
 
 	"mesa-ayuda/internal/almacen"
+	"mesa-ayuda/internal/asistente"
 	"mesa-ayuda/internal/cola"
 	"mesa-ayuda/internal/consultas"
 	"mesa-ayuda/internal/cuentas"
 	"mesa-ayuda/internal/middleware"
+	"mesa-ayuda/internal/modelos"
 	"mesa-ayuda/internal/nutricion"
 	"mesa-ayuda/internal/respuesta"
 	"mesa-ayuda/internal/sesion"
@@ -44,6 +46,10 @@ func main() {
 	// tal como aparece en la barra del navegador, sin «/» al final.
 	origenCliente := conDefecto("ORIGEN_CLIENTE", "http://localhost:5173")
 	puerto := conDefecto("PORT", "8080") // Render pone PORT
+	limiteIA, err := strconv.Atoi(conDefecto("LIMITE_IA_POR_HORA", "10"))
+	if err != nil || limiteIA < 1 || limiteIA > 20 {
+		fallar("LIMITE_IA_POR_HORA debe ser un entero de 1 a 20")
+	}
 
 	r := chi.NewRouter()
 
@@ -146,6 +152,17 @@ func main() {
 	// ---------------------------------------------------------
 	go cola.Escuchar(context.Background(), conexion, nutricion.TemaCobroResuelto,
 		2*time.Second, transporte.AtenderCobros(servicioPlanes))
+
+	// ---------------------------------------------------------
+	// IA: el proveedor sale de PROVEEDOR_IA; el negocio no lo sabe.
+	// El modelo tiene 12 s, menos que el WriteTimeout del servidor.
+	// ---------------------------------------------------------
+	modelo, err := modelos.Elegir(os.Getenv)
+	if err != nil {
+		fallar("configuración de la IA", "error", err.Error())
+	}
+	ayudante := asistente.Nuevo(modelo, 12*time.Second)
+	(&transporte.Asistente{Asistente: ayudante, Limite: limiteIA}).Rutas(r, tokens)
 
 	// ---------------------------------------------------------
 	// GraphQL: reportes del veterinario, con límite de profundidad
