@@ -117,6 +117,9 @@ async function api(metodo, ruta, cuerpo) {
 function mensajeDe(estado, datos) {
   const m = datos?.error?.mensaje || datos?.mensaje;
   if (estado === 429) return m || "Hizo muchos intentos seguidos. Espere un momento e inténtelo otra vez.";
+  // 503: el servicio dice qué no está disponible y qué hacer (por ejemplo,
+  // la IA caída: «puede llenar el formulario a mano»). Se muestra tal cual.
+  if (estado === 503 && m) return m;
   if (estado >= 500) return "Algo falló de nuestro lado. Inténtelo otra vez en un momento.";
   if (estado === 403) return "Su cuenta no tiene permiso para hacer esto.";
   if (estado === 404) return "No encontramos lo que busca.";
