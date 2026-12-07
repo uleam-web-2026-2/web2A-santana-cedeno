@@ -11,6 +11,7 @@ type Conteo struct {
 }
 
 type Venta struct {
+	Medio        string // tarjeta, deuna o efectivo
 	Estado       string
 	Cantidad     int
 	MontoCobrado int // centavos

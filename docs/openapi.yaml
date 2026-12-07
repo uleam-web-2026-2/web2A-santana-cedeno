@@ -250,7 +250,7 @@ paths:
         Máquina de estados: pendiente → activo o cancelado; activo →
         finalizado o cancelado; pagado → finalizado o cancelado. A «pagado»
         solo se llega con un pago aprobado: pedirlo aquí responde 422.
-        Cancelar un plan con su pago por confirmar (efectivo) o pendiente de
+        Cancelar un plan con su pago por confirmar (DeUna o efectivo) o pendiente de
         pagos (tarjeta) anula ese pago: confirmarlo después responde 409.
       requestBody:
         required: true
@@ -305,7 +305,7 @@ paths:
       - $ref: "#/components/parameters/IdPlan"
     post:
       operationId: pagarPlan
-      summary: Paga un plan activo, con tarjeta o en efectivo
+      summary: Paga un plan activo, con tarjeta, DeUna o en efectivo
       description: |
         Solo el dueño, con el plan activo (uno pagado, por cualquier medio,
         no se vuelve a pagar: 422). Un pago a la vez: con otro pendiente,
@@ -318,10 +318,18 @@ paths:
         `pago_rechazado`). Tarjetas: 4242424242424242 se aprueba,
         4000000000000002 se rechaza. Cupón: BIENVENIDA10 (10 %).
 
-        Con `efectivo` (en el local): no pasa por pagos. El pago queda
-        `por_confirmar` hasta `vence_en` (2 horas) y el plan no cambia de
-        estado hasta que el veterinario lo confirma. Si nadie lo confirma a
-        tiempo, queda `vencido`.
+        Con `deuna`: no pasa por pagos. La respuesta trae la `referencia`
+        única que la persona pone en la transferencia desde su celular (es
+        simulado: no hay conexión con el banco). El pago queda
+        `por_confirmar` hasta `vence_en` (24 horas) y el plan no cambia de
+        estado hasta que el veterinario lo confirma con el número de
+        comprobante.
+
+        Con `efectivo` (en el local): igual, sin referencia ni comprobante,
+        y vence a las 2 horas.
+
+        Si nadie confirma a tiempo, el pago queda `vencido` y el plan
+        libre para pagarse otra vez, por cualquier medio.
       requestBody:
         required: true
         content:
@@ -333,12 +341,15 @@ paths:
                 value:
                   tarjeta: "4242424242424242"
                   cupon: BIENVENIDA10
+              deuna:
+                value:
+                  medio: deuna
               efectivo:
                 value:
                   medio: efectivo
       responses:
         "202":
-          description: Pago pedido; queda pendiente (tarjeta) o por confirmar (efectivo)
+          description: Pago pedido; queda pendiente (tarjeta) o por confirmar (DeUna, con su referencia, o efectivo)
           content:
             application/json:
               schema:
@@ -381,7 +392,8 @@ paths:
       operationId: confirmarPagoPlan
       summary: Confirma el pago por confirmar de un plan (solo veterinario)
       description: |
-        Solo el veterinario; otro rol recibe 403. En efectivo no hay
+        Solo el veterinario; otro rol recibe 403. DeUna se confirma con el
+        número de `comprobante` (sin él, 422). En efectivo no hay
         comprobante: el cuerpo puede ir vacío. El pago queda `aprobado`, el
         plan pasa a `pagado` igual que con tarjeta y el dueño recibe
         `pago_aprobado` por WebSocket. Si el pago se anuló (el plan se
@@ -393,6 +405,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/ConfirmarPeticion"
+            example:
+              comprobante: "0012345678"
       responses:
         "200":
           description: Pago confirmado; el plan quedó pagado
@@ -410,6 +424,8 @@ paths:
           $ref: "#/components/responses/NoExiste"
         "409":
           $ref: "#/components/responses/Conflicto"
+        "422":
+          $ref: "#/components/responses/DatosInvalidos"
 
   /detalles:
     post:
@@ -907,7 +923,7 @@ components:
       properties:
         medio:
           type: string
-          enum: [tarjeta, efectivo]
+          enum: [tarjeta, deuna, efectivo]
           default: tarjeta
         tarjeta:
           type: string
@@ -920,7 +936,7 @@ components:
       properties:
         comprobante:
           type: string
-          description: El número de comprobante; en efectivo no hay y puede faltar
+          description: El número de comprobante. Obligatorio con DeUna; en efectivo no hay y puede faltar
 
     Pago:
       type: object
@@ -930,7 +946,10 @@ components:
           type: integer
         medio:
           type: string
-          enum: [tarjeta, efectivo]
+          enum: [tarjeta, deuna, efectivo]
+        referencia:
+          type: string
+          description: Solo DeUna. La referencia única que la persona pone en la transferencia
         estado:
           type: string
           enum: [pendiente, por_confirmar, aprobado, rechazado, vencido, anulado]

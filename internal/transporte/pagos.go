@@ -64,9 +64,12 @@ func (m *Manejador) pagar(w http.ResponseWriter, r *http.Request) {
 	case nutricion.MedioEfectivo:
 		// En el local: queda por confirmar, y el plan todavía no cambia.
 		sol, err = m.Servicio.PagarEnEfectivo(quien(r), id)
+	case nutricion.MedioDeUna:
+		// Responde con la referencia para la transferencia; queda por confirmar.
+		sol, err = m.Servicio.PagarConDeUna(quien(r), id)
 	default:
 		respuesta.Error(w, http.StatusUnprocessableEntity, "datos_invalidos",
-			"El medio de pago es «tarjeta» o «efectivo».")
+			"El medio de pago es «tarjeta», «deuna» o «efectivo».")
 		return
 	}
 	if err != nil {

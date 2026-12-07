@@ -24,14 +24,18 @@ const (
 )
 
 // Los medios de pago. La tarjeta pasa por el microservicio de pagos; el
-// efectivo se queda en la API y lo confirma el veterinario.
+// efectivo y DeUna se quedan en la API y los confirma el veterinario.
 const (
 	MedioTarjeta  = "tarjeta"
 	MedioEfectivo = "efectivo"
+	MedioDeUna    = "deuna" // transferencia desde el celular, con la referencia
 )
 
 // PlazoEfectivo: si nadie confirma el pago en efectivo en 2 horas, se vence.
 const PlazoEfectivo = 2 * time.Hour
+
+// PlazoDeUna: si nadie confirma el pago DeUna en 24 horas, se vence.
+const PlazoDeUna = 24 * time.Hour
 
 var (
 	ErrPagoEnCurso = errors.New("el plan ya tiene un pago pendiente o aprobado")
@@ -60,10 +64,13 @@ type SolicitudPago struct {
 	MontoCobrado int       // centavos, lo que respondió pagos
 	Motivo       string    // si se rechazó, por qué
 	CreadaEn     time.Time `gorm:"autoCreateTime"`
-	Medio        string    `gorm:"default:tarjeta"` // tarjeta o efectivo
+	Medio        string    `gorm:"default:tarjeta"` // tarjeta, efectivo o deuna
 	// VenceEn: hasta cuándo se puede confirmar (solo los por confirmar).
 	VenceEn     *time.Time
 	Comprobante string // el número que anota el veterinario al confirmar
+	// Referencia: el «código» DeUna que la persona pone en la transferencia.
+	// Única por pago; vacía en tarjeta y efectivo.
+	Referencia string
 }
 
 func (SolicitudPago) TableName() string { return "solicitudes_pago" }

@@ -112,13 +112,13 @@ func nuevaCita(c nutricion.Cita) CitaRespuesta {
 
 // PagoPeticion: lo que manda el formulario «Pago de prueba».
 type PagoPeticion struct {
-	Medio   string `json:"medio"` // tarjeta (si no viene) o efectivo
+	Medio   string `json:"medio"` // tarjeta (si no viene), deuna o efectivo
 	Tarjeta string `json:"tarjeta"`
 	Cupon   string `json:"cupon"`
 }
 
-// ConfirmarPeticion: lo que manda el veterinario al confirmar un pago. En
-// efectivo no hay comprobante: el cuerpo puede venir vacío.
+// ConfirmarPeticion: lo que manda el veterinario al confirmar un pago. DeUna
+// lleva el número de comprobante; en efectivo no hay y el cuerpo puede venir vacío.
 type ConfirmarPeticion struct {
 	Comprobante string `json:"comprobante"`
 }
@@ -134,6 +134,7 @@ type PagoRespuesta struct {
 	Motivo       string     `json:"motivo"`
 	VenceEn      *time.Time `json:"vence_en,omitempty"`
 	Comprobante  string     `json:"comprobante,omitempty"`
+	Referencia   string     `json:"referencia,omitempty"` // solo DeUna
 }
 
 func nuevoPago(s nutricion.SolicitudPago) PagoRespuesta {
@@ -143,7 +144,7 @@ func nuevoPago(s nutricion.SolicitudPago) PagoRespuesta {
 	}
 	return PagoRespuesta{PlanID: s.PlanID, Medio: medio, Estado: s.Estado, Monto: s.Monto,
 		Cupon: s.Cupon, MontoCobrado: s.MontoCobrado, Motivo: s.Motivo, VenceEn: s.VenceEn,
-		Comprobante: s.Comprobante}
+		Comprobante: s.Comprobante, Referencia: s.Referencia}
 }
 
 func lista[T, R any](xs []T, f func(T) R) []R {

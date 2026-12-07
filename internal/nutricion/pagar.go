@@ -112,20 +112,39 @@ func (s *ServicioPlanes) ultimoPago(id uint) (SolicitudPago, error) {
 // cola ni por pagos: la solicitud queda por confirmar, con 2 horas para que
 // el veterinario la confirme. El plan no cambia de estado todavía.
 func (s *ServicioPlanes) PagarEnEfectivo(q Quien, id uint) (SolicitudPago, error) {
+	return s.pagarPorConfirmar(q, id, MedioEfectivo, PlazoEfectivo)
+}
+
+// PagarConDeUna: la API responde con una referencia única; la persona
+// transfiere desde su celular con esa referencia y el veterinario confirma
+// con el número de comprobante. Queda por confirmar 24 horas y el plan no
+// cambia de estado todavía. Es simulado: no hay conexión con el banco.
+func (s *ServicioPlanes) PagarConDeUna(q Quien, id uint) (SolicitudPago, error) {
+	return s.pagarPorConfirmar(q, id, MedioDeUna, PlazoDeUna)
+}
+
+// pagarPorConfirmar: lo común del efectivo y DeUna. No pasa por la cola ni
+// por pagos: la solicitud queda por confirmar hasta que vence.
+func (s *ServicioPlanes) pagarPorConfirmar(q Quien, id uint, medio string, plazo time.Duration) (SolicitudPago, error) {
 	if s.pagos == nil {
 		return SolicitudPago{}, ErrSinCobros
 	}
 	if ultima, err := s.sePuedePagar(q, id); err != nil {
 		return ultima, err
 	}
-	vence := s.hora().Add(PlazoEfectivo)
+	vence := s.hora().Add(plazo)
 	sol := SolicitudPago{
 		PlanID:  id,
 		Clave:   rand.Text(),
 		Monto:   PrecioPlan,
 		Estado:  PagoPorConfirmar,
-		Medio:   MedioEfectivo,
+		Medio:   medio,
 		VenceEn: &vence,
+	}
+	if medio == MedioDeUna {
+		// Corta para escribirla en el celular y única: el número del plan y
+		// 12 caracteres al azar (60 bits), distintos en cada pago.
+		sol.Referencia = fmt.Sprintf("NM-%d-%s", id, rand.Text()[:12])
 	}
 	if err := s.pagos.GuardarSolicitud(&sol); err != nil {
 		return SolicitudPago{}, err
@@ -133,8 +152,8 @@ func (s *ServicioPlanes) PagarEnEfectivo(q Quien, id uint) (SolicitudPago, error
 	return sol, nil
 }
 
-// ConfirmarPago: el veterinario confirma el pago por confirmar del plan (en
-// efectivo no hay comprobante). El plan pasa a pagado, igual que con
+// ConfirmarPago: el veterinario confirma el pago por confirmar del plan:
+// DeUna con el número de comprobante; en efectivo no hay comprobante. El plan pasa a pagado, igual que con
 // tarjeta, y el dueño recibe el aviso. Si el pago ya no vale (se anuló al
 // cancelar el plan, o se venció), no se confirma y el plan no cambia.
 func (s *ServicioPlanes) ConfirmarPago(q Quien, id uint, comprobante string) (SolicitudPago, error) {
@@ -158,9 +177,13 @@ func (s *ServicioPlanes) ConfirmarPago(q Quien, id uint, comprobante string) (So
 	if err := yaNoVale(sol); err != nil {
 		return sol, err
 	}
+	comprobante = strings.TrimSpace(comprobante)
+	if sol.Medio == MedioDeUna && comprobante == "" {
+		return sol, fmt.Errorf("%w: el pago DeUna se confirma con el número de comprobante", ErrDatosInvalidos)
+	}
 	sol.Estado = PagoAprobado
 	sol.MontoCobrado = sol.Monto
-	sol.Comprobante = strings.TrimSpace(comprobante)
+	sol.Comprobante = comprobante
 	cambio, err := s.pagos.CambiarSolicitud(sol, PagoPorConfirmar)
 	if err != nil {
 		return SolicitudPago{}, err

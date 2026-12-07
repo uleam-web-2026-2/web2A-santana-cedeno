@@ -21,9 +21,10 @@ func (a *Reportes) PlanesPorEstado() ([]nutricion.Conteo, error) {
 
 func (a *Reportes) VentasPorEstado() ([]nutricion.Venta, error) {
 	lista := []nutricion.Venta{}
-	err := a.DB.Raw(`SELECT estado, count(*) AS cantidad,
+	// Por medio y estado: el reporte distingue tarjeta, DeUna y efectivo.
+	err := a.DB.Raw(`SELECT coalesce(medio, 'tarjeta') AS medio, estado, count(*) AS cantidad,
 		coalesce(sum(monto_cobrado), 0) AS monto_cobrado
-		FROM solicitudes_pago GROUP BY estado ORDER BY estado`).Scan(&lista).Error
+		FROM solicitudes_pago GROUP BY 1, estado ORDER BY 1, estado`).Scan(&lista).Error
 	return lista, err
 }
 
