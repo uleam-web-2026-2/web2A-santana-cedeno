@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 
@@ -20,6 +21,29 @@ func (m *Manejador) RutasDePago(r chi.Router, tokens *sesion.Tokens) {
 	conSesion := r.With(sesion.Guardia(tokens))
 	conSesion.Post("/planes/{id}/pago", m.pagar)
 	conSesion.Get("/planes/{id}/pago", m.verPago)
+	// El veterinario confirma el pago por confirmar (el efectivo). La regla
+	// de quién puede está en el servicio: otro rol recibe 403.
+	conSesion.Post("/planes/{id}/pago/confirmar", m.confirmarPago)
+}
+
+func (m *Manejador) confirmarPago(w http.ResponseWriter, r *http.Request) {
+	id, ok := leerID(r)
+	if !ok {
+		idInvalido(w)
+		return
+	}
+	// En efectivo no hay comprobante: el cuerpo vacío también vale.
+	var pedido ConfirmarPeticion
+	if err := json.NewDecoder(r.Body).Decode(&pedido); err != nil && !errors.Is(err, io.EOF) {
+		respuesta.Error(w, http.StatusBadRequest, "json_invalido", "El cuerpo no es JSON válido.")
+		return
+	}
+	sol, err := m.Servicio.ConfirmarPago(quien(r), id, pedido.Comprobante)
+	if err != nil {
+		responderError(w, err)
+		return
+	}
+	respuesta.Exito(w, http.StatusOK, nuevoPago(sol))
 }
 
 func (m *Manejador) pagar(w http.ResponseWriter, r *http.Request) {
@@ -32,7 +56,19 @@ func (m *Manejador) pagar(w http.ResponseWriter, r *http.Request) {
 	if !leerJSON(w, r, &pedido) {
 		return
 	}
-	sol, err := m.Servicio.Pagar(quien(r), id, pedido.Tarjeta, pedido.Cupon)
+	var sol nutricion.SolicitudPago
+	var err error
+	switch pedido.Medio {
+	case "", nutricion.MedioTarjeta:
+		sol, err = m.Servicio.Pagar(quien(r), id, pedido.Tarjeta, pedido.Cupon)
+	case nutricion.MedioEfectivo:
+		// En el local: queda por confirmar, y el plan todavía no cambia.
+		sol, err = m.Servicio.PagarEnEfectivo(quien(r), id)
+	default:
+		respuesta.Error(w, http.StatusUnprocessableEntity, "datos_invalidos",
+			"El medio de pago es «tarjeta» o «efectivo».")
+		return
+	}
 	if err != nil {
 		responderError(w, err)
 		return
