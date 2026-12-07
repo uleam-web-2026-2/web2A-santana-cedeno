@@ -112,10 +112,10 @@ Consulta 1 (planes por estado):
 { planesPorEstado { estado cantidad } }
 ```
 
-Consulta 2 (ventas por estado del pago):
+Consulta 2 (ventas por medio y estado del pago):
 
 ```graphql
-{ ventasPorEstado { estado cantidad montoCobrado } }
+{ ventasPorEstado { medio estado cantidad montoCobrado } }
 ```
 
 Consulta 3 (embudo de la red social):

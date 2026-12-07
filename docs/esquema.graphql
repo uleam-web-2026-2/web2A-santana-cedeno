@@ -8,7 +8,7 @@ schema {
 type Query {
   "Cuántos planes hay en cada estado."
   planesPorEstado: [Conteo!]!
-  "Las solicitudes de pago por estado y lo cobrado (en centavos)."
+  "Las solicitudes de pago por medio (tarjeta, deuna, efectivo) y estado, y lo cobrado (en centavos)."
   ventasPorEstado: [Venta!]!
   "Embudo de la red social: por origen, cuántos llegaron, se registraron y pagaron con cupón."
   embudo: [FilaEmbudo!]!
@@ -24,6 +24,8 @@ type Conteo {
 }
 
 type Venta {
+  "tarjeta, deuna o efectivo"
+  medio: String!
   estado: String!
   cantidad: Int!
   montoCobrado: Int!
