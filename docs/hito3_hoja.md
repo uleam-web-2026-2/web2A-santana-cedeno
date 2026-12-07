@@ -170,12 +170,26 @@ Nuestra tabla guarda a cada persona al registrarse, con el `?ref=` de su llegada
 
 ## 9. El cambio anunciado
 
-Pull request: (enlace, se completa el lunes 7).
+Pull request: https://github.com/uleam-web-2026-2/web2A-santana-cedeno/pull/1 (rama `cambio-del-cliente`, sin fusionar).
+
+Predicción: `docs/hito3/prediccion.md`, en el commit e9c49f0, antes de tocar el código. Cubre los criterios 8 y 9. Lo medido va de e9c49f0 a 2149967 («docs: listos los criterios 8 y 9»):
 
 | Archivo | Predicho | Tocado de verdad |
 | --- | --- | --- |
-| | | |
+| `internal/nutricion/pago.go` | sí | sí (+35 −1) |
+| `internal/nutricion/pagar.go` | sí | sí (+169 −14) |
+| `internal/nutricion/servicio.go` | sí | sí (+9 −0) |
+| `internal/nutricion/memoria_pagos.go` (nuevo) | sí | sí (+81 −0) |
+| `internal/almacen/pagos.go` | sí | sí (+17 −0) |
+| `internal/transporte/pagos.go` | sí | sí (+37 −1) |
+| `internal/transporte/dtos.go` | sí | sí (+28 −9) |
+| `internal/transporte/errores.go` | sí | sí (+6 −0) |
+| `internal/transporte/criterios_test.go` (nuevo) | sí | sí (+236 −0) |
+
+Fuera de `docs/` se tocaron 9 archivos y los 9 estaban predichos. Los 9 predichos se tocaron. Son +618 líneas y −25. En `docs/`, que no cuenta, se tocaron `openapi.yaml` (predicho) y `hito3/listos-8-9.md`.
+
+DeUna (criterios 1 a 7) vino después, en b60abfd y 0574772, sin predicción. Las pruebas `TestCriterio2_*`, `4_*`, `5_*`, `8_*` y `9_*` están en `internal/transporte/` y pasan en el CI del pull request.
 
 ## 10. Recuadro de cumplimiento
 
-☑ Todo publicado con HTTPS · ☑ Contrato sin «(plan)» · ☑ Cliente completo de los dos roles · ☐ Cinco pruebas con sus cambios · ☑ Embudo medido con analítica de un tercero · ☑ Pagos aparte, con su cola · ☑ Pendiente con pagos caído y cobro una sola vez · ☑ WebSocket con sesión · ☑ Reportes por GraphQL con límite · ☑ 401, 403, CORS y 429 · ☑ IA desde el servidor, con dos proveedores · ☑ Servidor MCP con los permisos del usuario · ☐ Pull request del cambio con su predicción · ☑ Integración continua en verde
+☑ Todo publicado con HTTPS · ☑ Contrato sin «(plan)» · ☑ Cliente completo de los dos roles · ☐ Cinco pruebas con sus cambios · ☑ Embudo medido con analítica de un tercero · ☑ Pagos aparte, con su cola · ☑ Pendiente con pagos caído y cobro una sola vez · ☑ WebSocket con sesión · ☑ Reportes por GraphQL con límite · ☑ 401, 403, CORS y 429 · ☑ IA desde el servidor, con dos proveedores · ☑ Servidor MCP con los permisos del usuario · ☑ Pull request del cambio con su predicción · ☑ Integración continua en verde
