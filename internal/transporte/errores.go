@@ -60,6 +60,12 @@ func responderError(w http.ResponseWriter, err error) {
 		respuesta.Error(w, http.StatusNotFound, "no_encontrado", "No existe ese registro.")
 	case errors.Is(err, nutricion.ErrPagoEnCurso):
 		respuesta.Error(w, http.StatusConflict, "pago_en_curso", "Este plan ya tiene un pago pendiente o aprobado.")
+	case errors.Is(err, nutricion.ErrPagoAnulado):
+		respuesta.Error(w, http.StatusConflict, "pago_anulado", "Ese pago ya no vale: el plan se canceló.")
+	case errors.Is(err, nutricion.ErrPagoVencido):
+		respuesta.Error(w, http.StatusConflict, "pago_vencido", "Ese pago se venció: nadie lo confirmó a tiempo. El plan se puede pagar otra vez.")
+	case errors.Is(err, nutricion.ErrNadaPorConfirmar):
+		respuesta.Error(w, http.StatusConflict, "nada_por_confirmar", "Este plan no tiene un pago por confirmar.")
 	case errors.Is(err, nutricion.ErrSinPagos):
 		respuesta.Error(w, http.StatusNotFound, "sin_pagos", "Este plan todavía no tiene pagos.")
 	case errors.Is(err, cuentas.ErrYaExiste):

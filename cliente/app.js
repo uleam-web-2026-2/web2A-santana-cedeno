@@ -44,11 +44,42 @@ const TEXTOS = {
 // Las consultas de GraphQL de la pantalla de reportes. El mismo texto está
 // en la parte 6 de la hoja.
 const REPORTE_PLANES = "{ planesPorEstado { estado cantidad } }";
-const REPORTE_VENTAS = "{ ventasPorEstado { estado cantidad montoCobrado } }";
+const REPORTE_VENTAS = "{ ventasPorEstado { medio estado cantidad montoCobrado } }";
 const REPORTE_EMBUDO = "{ embudo { origen llegaron registrados conCupon } }";
 
 const ESTADOS = { pendiente: "Pendiente", activo: "Activo", pagado: "Pagado", finalizado: "Finalizado", cancelado: "Cancelado" };
 const PRECIO = 2500; // centavos: el mismo PrecioPlan de la API
+
+// Los pagos: medios y estados, como los nombra la API.
+const MEDIOS = { tarjeta: "Tarjeta", deuna: "DeUna", efectivo: "Efectivo" };
+const ESTADOS_PAGO = { pendiente: "Pendiente", por_confirmar: "Por confirmar", aprobado: "Aprobado",
+  rechazado: "Rechazado", vencido: "Vencido", anulado: "Anulado" };
+const PAGO_LIBRE = ["rechazado", "vencido", "anulado"]; // se puede pagar otra vez
+const fechaHora = (iso) => new Date(iso).toLocaleString("es-EC", { dateStyle: "medium", timeStyle: "short" });
+
+// textoDelPago: qué pasa con el último pago del plan, en palabras.
+function textoDelPago(p) {
+  const medio = MEDIOS[p.medio] || "tarjeta";
+  switch (p.estado) {
+    case "pendiente":
+      return `<p class="pago pendiente">Pago pendiente: lo estamos procesando. Le avisaremos aquí mismo cuando se confirme.</p>`;
+    case "por_confirmar":
+      return p.medio === "deuna"
+        ? `<p class="pago pendiente">Pago con DeUna por confirmar. Transfiera ${dinero(p.monto)} desde DeUna con esta referencia:
+            <strong class="referencia">${esc(p.referencia)}</strong>. El veterinario lo confirma con el comprobante
+            antes del ${fechaHora(p.vence_en)}; le avisaremos aquí mismo.</p>`
+        : `<p class="pago pendiente">Pago en efectivo por confirmar: pague ${dinero(p.monto)} en el local antes del
+            ${fechaHora(p.vence_en)}. Le avisaremos aquí mismo cuando el veterinario lo confirme.</p>`;
+    case "aprobado":
+      return `<p class="pago aprobado">Pago aprobado (${medio}): ${dinero(p.monto_cobrado)}${p.cupon ? ` (con el cupón ${esc(p.cupon)})` : ""}${p.comprobante ? ` · comprobante ${esc(p.comprobante)}` : ""}.</p>`;
+    case "vencido":
+      return `<p class="pago rechazado">El pago (${medio}) venció: nadie lo confirmó a tiempo. Puede pagar otra vez.</p>`;
+    case "anulado":
+      return `<p class="pago rechazado">El pago (${medio}) se anuló porque el plan se canceló.</p>`;
+    default:
+      return `<p class="pago rechazado">Pago rechazado: ${esc(p.motivo)}. Puede intentarlo otra vez.</p>`;
+  }
+}
 
 // ------------------------------------------------------------------
 // Sesión: el token y el usuario, en sessionStorage (se borran al cerrar).
@@ -419,12 +450,9 @@ async function verPlan(id) {
     ]);
   } catch { el.innerHTML = fallo("plan"); return; }
 
-  const textoPago = !pago ? "" : pago.estado === "pendiente"
-    ? `<p class="pago pendiente">Pago pendiente: lo estamos procesando. Le avisaremos aquí mismo cuando se confirme.</p>`
-    : pago.estado === "aprobado"
-      ? `<p class="pago aprobado">Pago aprobado: ${dinero(pago.monto_cobrado)}${pago.cupon ? ` (con el cupón ${esc(pago.cupon)})` : ""}.</p>`
-      : `<p class="pago rechazado">Pago rechazado: ${esc(pago.motivo)}. Puede intentarlo otra vez.</p>`;
-  const puedePagar = !vet && plan.estado === "activo" && (!pago || pago.estado === "rechazado");
+  // Rechazado, vencido o anulado: el plan queda libre para pagarse otra vez.
+  const puedePagar = !vet && plan.estado === "activo" && (!pago || PAGO_LIBRE.includes(pago.estado));
+  const porConfirmar = pago?.estado === "por_confirmar";
   const cupon = localStorage.getItem("cuponUsado") ? "" : localStorage.getItem("origen") ? CONFIG.cupon : "";
 
   el.innerHTML = `
@@ -435,32 +463,82 @@ async function verPlan(id) {
     <h2>Alimentación</h2>
     ${!detalles.length ? vacio("plan") : `<table><thead><tr><th>Alimento</th><th>Cantidad</th><th>Frecuencia</th><th>Suplementos</th></tr></thead><tbody>${detalles.map((d) =>
       `<tr><td>${esc(d.tipo_alimento)}</td><td>${esc(d.cantidad)}</td><td>${esc(d.frecuencia)}</td><td>${esc(d.suplementos)}</td></tr>`).join("")}</tbody></table>`}
-    ${textoPago}
+    ${pago ? textoDelPago(pago) : ""}
+    ${vet && porConfirmar ? `
+    <section class="tarjeta angosta">
+      <h2>Confirmar el pago</h2>
+      <p class="nota">${pago.medio === "deuna"
+        ? `Busque la transferencia DeUna con la referencia <strong class="referencia">${esc(pago.referencia)}</strong> y anote su número de comprobante.`
+        : "Confírmelo cuando reciba el dinero en el local."}</p>
+      <form id="fc">
+        ${pago.medio === "deuna" ? `<label>Número de comprobante <input name="comprobante" required maxlength="40" autocomplete="off"></label>` : ""}
+        <button type="submit">Confirmar pago</button>
+        <p class="resultado"></p>
+      </form>
+    </section>` : ""}
     ${puedePagar ? `
     <section class="tarjeta angosta">
       <h2>Pago de prueba</h2>
-      <p class="nota">Aquí no se cobra dinero real. Use la tarjeta 4242 4242 4242 4242 (se aprueba)
-        o 4000 0000 0000 0002 (se rechaza). Nunca escriba una tarjeta real.</p>
       <form id="fp">
-        <label>Número de tarjeta <input name="tarjeta" required inputmode="numeric" placeholder="4242 4242 4242 4242" autocomplete="off"></label>
-        <label>Cupón (opcional) <input name="cupon" value="${esc(cupon)}"></label>
+        <fieldset class="medios"><legend>¿Cómo quiere pagar?</legend>
+          <label class="casilla"><input type="radio" name="medio" value="tarjeta" checked> Tarjeta</label>
+          <label class="casilla"><input type="radio" name="medio" value="deuna"> DeUna: transferencia desde su celular</label>
+          <label class="casilla"><input type="radio" name="medio" value="efectivo"> Efectivo, en el local</label>
+        </fieldset>
+        <div id="conTarjeta">
+          <p class="nota">Aquí no se cobra dinero real. Use la tarjeta 4242 4242 4242 4242 (se aprueba)
+            o 4000 0000 0000 0002 (se rechaza). Nunca escriba una tarjeta real.</p>
+          <label>Número de tarjeta <input name="tarjeta" required inputmode="numeric" placeholder="4242 4242 4242 4242" autocomplete="off"></label>
+          <label>Cupón (opcional) <input name="cupon" value="${esc(cupon)}"></label>
+        </div>
+        <p id="sinTarjeta" class="nota" hidden></p>
         <p id="total"></p>
         <button type="submit">Pagar</button>
         <p class="resultado"></p>
       </form>
     </section>` : ""}`;
+  const fc = document.getElementById("fc");
+  if (fc) formulario(fc, async (d) => {
+    await api("POST", `/planes/${id}/pago/confirmar`, { comprobante: (d.comprobante || "").trim() });
+    avisar(`Pago confirmado: el plan #${id} quedó pagado.`, "exito");
+    verPlan(id);
+  });
   const fp = document.getElementById("fp");
+  const medio = () => fp.medio.value;
   // El total que se va a cobrar, ya con el cupón: se actualiza al escribirlo.
   // Pagos decide al final; aquí solo se conoce el cupón de la publicación.
+  // El cupón vale con tarjeta (lo aplica pagos); DeUna y efectivo, precio completo.
   const pintarTotal = () => {
     const c = fp.cupon.value.trim().toUpperCase();
-    document.getElementById("total").innerHTML = c === CONFIG.cupon
+    const tarjeta = medio() === "tarjeta";
+    document.getElementById("total").innerHTML = tarjeta && c === CONFIG.cupon
       ? `Total a pagar: <strong>${dinero(PRECIO * 0.9)}</strong> <span class="nota">(${dinero(PRECIO)} − 10 % del cupón)</span>`
-      : `Total a pagar: <strong>${dinero(PRECIO)}</strong>${c ? ` <span class="nota">(el cupón se revisa al pagar)</span>` : ""}`;
+      : `Total a pagar: <strong>${dinero(PRECIO)}</strong>${tarjeta && c ? ` <span class="nota">(el cupón se revisa al pagar)</span>` : ""}`;
   };
-  if (fp) { pintarTotal(); fp.cupon.addEventListener("input", pintarTotal); }
+  // Al cambiar de medio: los datos de la tarjeta solo se piden con tarjeta.
+  const pintarMedio = () => {
+    const tarjeta = medio() === "tarjeta";
+    document.getElementById("conTarjeta").hidden = !tarjeta;
+    fp.tarjeta.required = tarjeta;
+    const nota = document.getElementById("sinTarjeta");
+    nota.hidden = tarjeta;
+    nota.textContent = medio() === "deuna"
+      ? "Le daremos una referencia: transfiera con ella desde DeUna. El veterinario confirma el pago con el comprobante, dentro de 24 horas."
+      : "Pague en el local. El veterinario confirma el pago cuando recibe el dinero, dentro de 2 horas.";
+    pintarTotal();
+  };
+  if (fp) {
+    pintarMedio();
+    fp.cupon.addEventListener("input", pintarTotal);
+    fp.querySelectorAll("[name=medio]").forEach((r) => r.addEventListener("change", pintarMedio));
+  }
   if (fp) formulario(fp, async (d) => {
-    await api("POST", `/planes/${id}/pago`, { tarjeta: d.tarjeta.replace(/\s/g, ""), cupon: d.cupon.trim() });
+    if (d.medio !== "tarjeta") {
+      await api("POST", `/planes/${id}/pago`, { medio: d.medio });
+      verPlan(id);
+      return;
+    }
+    await api("POST", `/planes/${id}/pago`, { medio: "tarjeta", tarjeta: d.tarjeta.replace(/\s/g, ""), cupon: d.cupon.trim() });
     if (d.cupon.trim()) localStorage.setItem("cuponUsado", "1");
     mostrarCupon();
     verPlan(id);
@@ -564,7 +642,7 @@ async function reportes() {
       : `<table><thead><tr>${cabeza.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${filas.map((f) => `<tr>${f.map((x) => `<td>${esc(x)}</td>`).join("")}</tr>`).join("")}</tbody></table>`}</section>`;
     el.innerHTML =
       tabla("Planes por estado", ["Estado", "Planes"], a.planesPorEstado.map((x) => [ESTADOS[x.estado] || x.estado, x.cantidad])) +
-      tabla("Ventas por estado del pago", ["Estado", "Pagos", "Cobrado"], b.ventasPorEstado.map((x) => [x.estado, x.cantidad, dinero(x.montoCobrado)])) +
+      tabla("Ventas por medio y estado del pago", ["Medio", "Estado", "Pagos", "Cobrado"], b.ventasPorEstado.map((x) => [MEDIOS[x.medio] || x.medio, ESTADOS_PAGO[x.estado] || x.estado, x.cantidad, dinero(x.montoCobrado)])) +
       tabla("Llegada desde la red social", ["Origen", "Llegaron", "Se registraron", "Pagaron con cupón"], c.embudo.map((x) => [x.origen, x.llegaron, x.registrados, x.conCupon]));
   } catch { el.innerHTML = fallo("reportes"); }
 }

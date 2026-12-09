@@ -34,6 +34,23 @@ func (a *Pagos) PedirCobro(s *nutricion.SolicitudPago, m nutricion.PedidoCobro) 
 	})
 }
 
+// GuardarSolicitud: el pago en efectivo no deja mensaje en la cola (no lo
+// cobra pagos): solo la solicitud, por confirmar.
+func (a *Pagos) GuardarSolicitud(s *nutricion.SolicitudPago) error {
+	return a.DB.Create(s).Error
+}
+
+// CambiarSolicitud: el mismo truco que ResolverSolicitud. El WHERE con el
+// estado anterior hace que, si dos personas confirman (o una confirma y
+// otra cancela) a la vez, solo una de las dos cambie la fila.
+func (a *Pagos) CambiarSolicitud(s nutricion.SolicitudPago, de string) (bool, error) {
+	res := a.DB.Model(&nutricion.SolicitudPago{}).
+		Where("id = ? AND estado = ?", s.ID, de).
+		Updates(map[string]any{"estado": s.Estado, "comprobante": s.Comprobante,
+			"monto_cobrado": s.MontoCobrado, "motivo": s.Motivo})
+	return res.RowsAffected == 1, res.Error
+}
+
 func (a *Pagos) UltimaSolicitud(planID uint) (nutricion.SolicitudPago, error) {
 	var s nutricion.SolicitudPago
 	res := a.DB.Where("plan_id = ?", planID).Order("id desc").Limit(1).Find(&s)

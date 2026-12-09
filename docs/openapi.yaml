@@ -250,6 +250,8 @@ paths:
         Máquina de estados: pendiente → activo o cancelado; activo →
         finalizado o cancelado; pagado → finalizado o cancelado. A «pagado»
         solo se llega con un pago aprobado: pedirlo aquí responde 422.
+        Cancelar un plan con su pago por confirmar (DeUna o efectivo) o pendiente de
+        pagos (tarjeta) anula ese pago: confirmarlo después responde 409.
       requestBody:
         required: true
         content:
@@ -303,25 +305,51 @@ paths:
       - $ref: "#/components/parameters/IdPlan"
     post:
       operationId: pagarPlan
-      summary: Pide el cobro de un plan activo (Pago de prueba)
+      summary: Paga un plan activo, con tarjeta, DeUna o en efectivo
       description: |
-        Solo el dueño, con el plan activo. La API guarda la solicitud y deja
-        el mensaje `cobro_pedido` en `cola.mensajes`; responde 202 sin
-        esperar a pagos. El resultado llega por WebSocket (`pago_aprobado`
-        o `pago_rechazado`). Tarjetas: 4242424242424242 se aprueba,
+        Solo el dueño, con el plan activo (uno pagado, por cualquier medio,
+        no se vuelve a pagar: 422). Un pago a la vez: con otro pendiente,
+        por confirmar o aprobado responde 409; uno rechazado, vencido o
+        anulado deja el plan libre.
+
+        Con `tarjeta` (o sin `medio`): la API guarda la solicitud y deja el
+        mensaje `cobro_pedido` en `cola.mensajes`; responde 202 sin esperar
+        a pagos. El resultado llega por WebSocket (`pago_aprobado` o
+        `pago_rechazado`). Tarjetas: 4242424242424242 se aprueba,
         4000000000000002 se rechaza. Cupón: BIENVENIDA10 (10 %).
+
+        Con `deuna`: no pasa por pagos. La respuesta trae la `referencia`
+        única que la persona pone en la transferencia desde su celular (es
+        simulado: no hay conexión con el banco). El pago queda
+        `por_confirmar` hasta `vence_en` (24 horas) y el plan no cambia de
+        estado hasta que el veterinario lo confirma con el número de
+        comprobante.
+
+        Con `efectivo` (en el local): igual, sin referencia ni comprobante,
+        y vence a las 2 horas.
+
+        Si nadie confirma a tiempo, el pago queda `vencido` y el plan
+        libre para pagarse otra vez, por cualquier medio.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: "#/components/schemas/PagoPeticion"
-            example:
-              tarjeta: "4242424242424242"
-              cupon: BIENVENIDA10
+            examples:
+              tarjeta:
+                value:
+                  tarjeta: "4242424242424242"
+                  cupon: BIENVENIDA10
+              deuna:
+                value:
+                  medio: deuna
+              efectivo:
+                value:
+                  medio: efectivo
       responses:
         "202":
-          description: Pago pedido; queda pendiente
+          description: Pago pedido; queda pendiente (tarjeta) o por confirmar (DeUna, con su referencia, o efectivo)
           content:
             application/json:
               schema:
@@ -356,6 +384,48 @@ paths:
           $ref: "#/components/responses/Prohibido"
         "404":
           $ref: "#/components/responses/NoExiste"
+
+  /planes/{id}/pago/confirmar:
+    parameters:
+      - $ref: "#/components/parameters/IdPlan"
+    post:
+      operationId: confirmarPagoPlan
+      summary: Confirma el pago por confirmar de un plan (solo veterinario)
+      description: |
+        Solo el veterinario; otro rol recibe 403. DeUna se confirma con el
+        número de `comprobante` (sin él, 422). En efectivo no hay
+        comprobante: el cuerpo puede ir vacío. El pago queda `aprobado`, el
+        plan pasa a `pagado` igual que con tarjeta y el dueño recibe
+        `pago_aprobado` por WebSocket. Si el pago se anuló (el plan se
+        canceló), se venció o no hay uno por confirmar, responde 409 y el
+        plan no cambia.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmarPeticion"
+            example:
+              comprobante: "0012345678"
+      responses:
+        "200":
+          description: Pago confirmado; el plan quedó pagado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PagoSobre"
+        "400":
+          $ref: "#/components/responses/JsonInvalido"
+        "401":
+          $ref: "#/components/responses/SinSesion"
+        "403":
+          $ref: "#/components/responses/Prohibido"
+        "404":
+          $ref: "#/components/responses/NoExiste"
+        "409":
+          $ref: "#/components/responses/Conflicto"
+        "422":
+          $ref: "#/components/responses/DatosInvalidos"
 
   /detalles:
     post:
@@ -500,7 +570,7 @@ components:
           schema:
             $ref: "#/components/schemas/Fallo"
     Conflicto:
-      description: Ya existe (cuenta repetida o pago en curso)
+      description: Ya existe (cuenta repetida o pago en curso) o el pago ya no se puede confirmar (anulado, vencido o sin pago por confirmar)
       content:
         application/json:
           schema:
@@ -850,13 +920,23 @@ components:
 
     PagoPeticion:
       type: object
-      required: [tarjeta]
       properties:
+        medio:
+          type: string
+          enum: [tarjeta, deuna, efectivo]
+          default: tarjeta
         tarjeta:
           type: string
-          description: 16 dígitos; solo las dos tarjetas de prueba
+          description: 16 dígitos; solo las dos tarjetas de prueba. Obligatoria con tarjeta.
         cupon:
           type: string
+
+    ConfirmarPeticion:
+      type: object
+      properties:
+        comprobante:
+          type: string
+          description: El número de comprobante. Obligatorio con DeUna; en efectivo no hay y puede faltar
 
     Pago:
       type: object
@@ -864,9 +944,21 @@ components:
       properties:
         plan_id:
           type: integer
+        medio:
+          type: string
+          enum: [tarjeta, deuna, efectivo]
+        referencia:
+          type: string
+          description: Solo DeUna. La referencia única que la persona pone en la transferencia
         estado:
           type: string
-          enum: [pendiente, aprobado, rechazado]
+          enum: [pendiente, por_confirmar, aprobado, rechazado, vencido, anulado]
+        vence_en:
+          type: string
+          format: date-time
+          description: Hasta cuándo se puede confirmar (solo los pagos por confirmar)
+        comprobante:
+          type: string
         monto:
           type: integer
           description: Centavos, antes del cupón

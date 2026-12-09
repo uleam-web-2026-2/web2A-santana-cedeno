@@ -68,6 +68,7 @@ type Conteo struct {
 }
 
 type Venta struct {
+	Medio        string
 	Estado       string
 	Cantidad     int32
 	MontoCobrado int32
@@ -99,7 +100,11 @@ func (r *Raiz) VentasPorEstado(ctx context.Context) ([]Venta, error) {
 	}
 	salida := make([]Venta, 0, len(lista))
 	for _, v := range lista {
-		salida = append(salida, Venta{v.Estado, int32(v.Cantidad), int32(v.MontoCobrado)})
+		medio := v.Medio
+		if medio == "" {
+			medio = nutricion.MedioTarjeta // los pagos de antes del cambio
+		}
+		salida = append(salida, Venta{medio, v.Estado, int32(v.Cantidad), int32(v.MontoCobrado)})
 	}
 	return salida, nil
 }

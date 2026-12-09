@@ -1,6 +1,10 @@
 package transporte
 
-import "mesa-ayuda/internal/nutricion"
+import (
+	"time"
+
+	"mesa-ayuda/internal/nutricion"
+)
 
 // Los DTO: lo que entra y sale por HTTP. Las entidades del negocio no
 // llevan etiquetas json; así un campo interno nunca se filtra.
@@ -108,23 +112,39 @@ func nuevaCita(c nutricion.Cita) CitaRespuesta {
 
 // PagoPeticion: lo que manda el formulario «Pago de prueba».
 type PagoPeticion struct {
+	Medio   string `json:"medio"` // tarjeta (si no viene), deuna o efectivo
 	Tarjeta string `json:"tarjeta"`
 	Cupon   string `json:"cupon"`
 }
 
+// ConfirmarPeticion: lo que manda el veterinario al confirmar un pago. DeUna
+// lleva el número de comprobante; en efectivo no hay y el cuerpo puede venir vacío.
+type ConfirmarPeticion struct {
+	Comprobante string `json:"comprobante"`
+}
+
 // PagoRespuesta: lo que el cliente necesita para mostrar el pago.
 type PagoRespuesta struct {
-	PlanID       uint   `json:"plan_id"`
-	Estado       string `json:"estado"` // pendiente, aprobado o rechazado
-	Monto        int    `json:"monto"`  // centavos
-	Cupon        string `json:"cupon"`
-	MontoCobrado int    `json:"monto_cobrado"`
-	Motivo       string `json:"motivo"`
+	PlanID       uint       `json:"plan_id"`
+	Medio        string     `json:"medio"`
+	Estado       string     `json:"estado"` // pendiente, por_confirmar, aprobado, rechazado, vencido o anulado
+	Monto        int        `json:"monto"`  // centavos
+	Cupon        string     `json:"cupon"`
+	MontoCobrado int        `json:"monto_cobrado"`
+	Motivo       string     `json:"motivo"`
+	VenceEn      *time.Time `json:"vence_en,omitempty"`
+	Comprobante  string     `json:"comprobante,omitempty"`
+	Referencia   string     `json:"referencia,omitempty"` // solo DeUna
 }
 
 func nuevoPago(s nutricion.SolicitudPago) PagoRespuesta {
-	return PagoRespuesta{PlanID: s.PlanID, Estado: s.Estado, Monto: s.Monto,
-		Cupon: s.Cupon, MontoCobrado: s.MontoCobrado, Motivo: s.Motivo}
+	medio := s.Medio
+	if medio == "" {
+		medio = nutricion.MedioTarjeta
+	}
+	return PagoRespuesta{PlanID: s.PlanID, Medio: medio, Estado: s.Estado, Monto: s.Monto,
+		Cupon: s.Cupon, MontoCobrado: s.MontoCobrado, Motivo: s.Motivo, VenceEn: s.VenceEn,
+		Comprobante: s.Comprobante, Referencia: s.Referencia}
 }
 
 func lista[T, R any](xs []T, f func(T) R) []R {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 // La máquina de estados del plan nutricional. «pagado» solo lo pone el
@@ -33,6 +34,8 @@ type ServicioPlanes struct {
 	pagos       RepositorioPagos // si es nil, no se puede pagar
 	detalles    RepositorioDetalles
 	embudo      Embudo // si es nil, no se anota el embudo
+	// ahora: la hora para los vencimientos. Si es nil, la del reloj (RelojCon).
+	ahora func() time.Time
 }
 
 func NuevoServicioPlanes(repo RepositorioPlanes) *ServicioPlanes {
@@ -95,6 +98,12 @@ func (s *ServicioPlanes) CambiarEstado(id uint, nuevoEstado string) (PlanNutrici
 
 	if err := s.Repositorio.Guardar(plan); err != nil {
 		return PlanNutricional{}, err
+	}
+	// Cancelado con un pago esperando confirmación: ese pago ya no vale.
+	if nuevoEstado == "cancelado" {
+		if err := s.anularPagoEnCurso(plan.ID); err != nil {
+			return PlanNutricional{}, err
+		}
 	}
 
 	// Después de guardar: no se avisa de algo que no quedó en la base.

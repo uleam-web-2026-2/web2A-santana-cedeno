@@ -43,3 +43,6 @@ th, td { text-align: left; padding: .5rem; border-bottom: 1px solid #ececE6; ver
 .pago.pendiente { background: #fff4cc; color: var(--ambar); }
 .pago.aprobado { background: var(--verde-claro); color: var(--verde); }
 .pago.rechazado { background: #fde8e7; color: var(--rojo); }
+.medios { border: 0; padding: 0; margin: .4rem 0; }
+.medios legend { font-weight: 600; padding: 0; }
+.referencia { font-family: ui-monospace, Consolas, monospace; font-size: 1.1rem; background: #fff; padding: .1rem .4rem; border-radius: 4px; }
